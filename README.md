@@ -68,15 +68,12 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 
 ## QLab access
 
-With no passcode, QLab 5 gives view-only OSC access and won't push live updates. Cue View then polls instead: the playhead and running cues several times a second, and the cue lists every few seconds. For instant updates, give a passcode more OSC access in QLab's workspace settings and enter it in the device's settings in Cue View.
+No QLab passcode is needed. Cue View only reads from QLab, so the view access QLab gives a connection without a passcode is enough. QLab doesn't push live updates to view-only connections, so Cue View asks for changes instead:
+- the playhead and running cues 5 times a second;
+- the cue lists every few seconds;
+- cue details on a rolling cycle.
 
-Notes are saved automatically in the app's data folder (`notes.json`, next to `devices.json`), or on the server in server mode.
-
-**Saving and loading a show's notes:** *Save…* and *Load…* in the notes panel write and read a `.cuenotes` file for the show that's open. When loading:
-- Each note goes back on its cue by the cue's permanent ID if it's the same QLab file. Otherwise it's matched by cue number, for example a copy of the show on another machine, or a remount.
-- Notes whose cue can't be found are still loaded and listed.
-- If the show already has notes, you choose **Replace** or **Add**.
-- Loading the same file twice doesn't create duplicates.
+A passcode with more OSC access is optional. It only makes edits to the cue list show up instantly instead of within a few seconds.
 
 ## Developing
 

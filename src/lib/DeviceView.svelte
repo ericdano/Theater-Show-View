@@ -59,6 +59,7 @@
   <div class="title">
     <h1>{displayName(device)}</h1>
     <span class="dim">
+      {#if qlabWs?.access === 'view'}<span class="ro" title="Cue View only reads from QLab, so view access is all it needs. Changes are checked several times a second.">read-only</span>{/if}
       {device.config.kind === 'qlab' ? 'QLab' : 'ETC Eos'}
       {device.structure?.version ? ` ${device.structure.version}` : ''} · {device.config.host}:{device.config.port}
     </span>
@@ -82,7 +83,7 @@
     <label>Address <input bind:value={host} /></label>
     <label>Port <input type="number" bind:value={port} /></label>
     {#if device.config.kind === 'qlab'}
-      <label>Passcode <input bind:value={passcode} placeholder="none" /></label>
+      <label>QLab passcode (optional) <input bind:value={passcode} placeholder="not needed for view access" /></label>
     {/if}
     <div class="row">
       <button type="button" class="danger" onclick={remove}>Remove</button>
@@ -114,12 +115,6 @@
   </div>
 {/if}
 
-{#if qlabWs?.polling && qlabWs.permission === 'ok'}
-  <div class="info">
-    QLab gave view-only access, so changes are checked several times a second instead of arriving instantly.
-    For instant updates, give a passcode more OSC access in QLab's workspace settings and enter it in this device's settings.
-  </div>
-{/if}
 
 {#if canEdit() && qlabWs && (qlabWs.permission === 'badpass' || qlabWs.permission === 'denied')}
   <form class="banner" onsubmit={sendPasscode}>
@@ -161,6 +156,7 @@
   .grow { flex: 1; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #3a2a14; color: #f3d9a4; }
   .banner.off { background: #26262a; color: var(--dim); }
+  .ro { font-size: 11px; border: 1px solid #3a3a3e; border-radius: 4px; padding: 0 5px; margin-right: 6px; }
   .info { padding: 6px 12px; background: #1d2633; color: #b9cde6; font-size: 13px; }
   .pad { padding: 8px 12px 0; border-bottom: 1px solid #3a3a3e; }
   .empty { margin: auto; padding: 40px; }
