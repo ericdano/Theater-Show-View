@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use cueview_lib::Emit;
-use cueview_lib::device::{DeviceKind, DeviceManager};
-use cueview_lib::notes::Notes;
+use cueview_core::Emit;
+use cueview_core::device::{DeviceKind, DeviceManager};
+use cueview_core::notes::Notes;
 
 struct Print;
 impl Emit for Print {
@@ -28,14 +28,26 @@ impl Emit for Print {
     }
 }
 
-fn main() {
+#[tokio::main]
+async fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let emit: Arc<dyn Emit> = Arc::new(Print);
-    tauri::async_runtime::block_on(async move {
+    {
         if args.first().map(String::as_str) == Some("scan") {
-            let d = cueview_lib::discovery::Discovery::new(emit.clone());
+            let d = cueview_core::discovery::Discovery::new(emit.clone(), vec![]);
             d.scan().await;
+            return;
+        }
+        if args.first().map(String::as_str) == Some("remote") {
+            let c = cueview_core::client::RemoteClient::start(&args[1], args.get(2).map_or("", |s| s), "probe", emit.clone());
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            println!("[status] {:?}", c.status());
+            if let Some(host) = args.get(3) {
+                let r = c.request(cueview_core::Request::AddDevice { kind: DeviceKind::Qlab, host: host.clone(), port: None, name: None }).await;
+                println!("[add] {:?}", r.map(|_| "ok"));
+            }
+            tokio::time::sleep(Duration::from_secs(4)).await;
             return;
         }
         let kind = match args.first().map(String::as_str) { Some("eos") => DeviceKind::Eos, _ => DeviceKind::Qlab };
@@ -48,5 +60,5 @@ fn main() {
             mgr.set_field(&snap.config.id, "passcode".into(), p.clone()).unwrap();
         }
         tokio::time::sleep(Duration::from_secs(secs)).await;
-    });
+    }
 }

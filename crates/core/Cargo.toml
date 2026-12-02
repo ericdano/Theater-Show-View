@@ -1,0 +1,27 @@
+[package]
+name = "cueview-core"
+description = "Cue View engine: device connections, protocols, discovery, notes, server and client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "cueview_core"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+log.workspace = true
+rosc = "0.11"
+mdns-sd = "0.22"
+if-addrs = "0.15"
+uuid = { version = "1", features = ["v4", "serde"] }
+futures = "0.3"
+axum = { version = "0.8", features = ["ws"] }
+tokio-tungstenite = "0.30"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util"] }
+env_logger.workspace = true

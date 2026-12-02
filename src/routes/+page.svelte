@@ -6,6 +6,7 @@
   import NotesPanel from '$lib/NotesPanel.svelte';
   import StageView from '$lib/StageView.svelte';
   import NoteEditor from '$lib/NoteEditor.svelte';
+  import Settings from '$lib/Settings.svelte';
 
   let sidebar = $state(true);
   let notesOpen = $state(true);
@@ -43,6 +44,9 @@
     </section>
     {#if device && notesOpen}<NotesPanel {device} />{/if}
   </main>
+{/if}
+{#if app.settingsOpen && app.status}
+  <Settings />
 {/if}
 {#if app.editing}
   {#key app.editing}<NoteEditor note={app.editing} />{/key}

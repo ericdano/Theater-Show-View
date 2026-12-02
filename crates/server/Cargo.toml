@@ -1,0 +1,18 @@
+[package]
+name = "cueview-server"
+description = "Headless Cue View server: talks to show devices once and relays to Cue View apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "cueview-server"
+path = "src/main.rs"
+
+[dependencies]
+cueview-core = { path = "../core" }
+tokio = { workspace = true, features = ["signal"] }
+log.workspace = true
+env_logger.workspace = true
+clap = { version = "4", features = ["derive", "env"] }

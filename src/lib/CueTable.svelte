@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, editNoteForCue, formatTime, standbyIds } from './store.svelte';
+  import { app, canEdit, editNoteForCue, formatTime, standbyIds } from './store.svelte';
   import type { CueList, CueRow, Device, EosLive, QlabLive, Scope } from './types';
 
   let { device, scope, list }: { device: Device; scope: Scope; list: CueList } = $props();
@@ -80,9 +80,10 @@
           <td class="n">
             <button
               class="note-btn"
+              disabled={!canEdit()}
               class:has={noted.has(c.id)}
               class:current={activeNoteCue === c.id}
-              title={noted.has(c.id) ? 'Edit stagehand note' : 'Add a stagehand note starting at this cue'}
+              title={!canEdit() ? (noted.has(c.id) ? 'Has a stagehand note' : '') : noted.has(c.id) ? 'Edit stagehand note' : 'Add a stagehand note starting at this cue'}
               onclick={() => editNoteForCue(scope, c)}>{noted.has(c.id) ? '◆' : '◇'}</button>
           </td>
           <td class="num">
@@ -132,6 +133,8 @@
   tr.broken .name { color: var(--bad); }
   .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.08); }
   .bar div { height: 100%; background: var(--live); }
+  .note-btn:disabled { cursor: default; }
+  .note-btn:disabled:not(.has):not(.current) { visibility: hidden; }
   .note-btn { background: none; border: none; padding: 0 4px; color: #4a4a4f; font-size: 14px; }
   tr:hover .note-btn { color: var(--dim); }
   .note-btn.has { color: var(--warn); }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addDevice, app, displayName, rescan, select } from './store.svelte';
+  import { addDevice, app, canEdit, displayName, rescan, select } from './store.svelte';
   import type { DeviceKind } from './types';
 
   let adding = $state(false);
@@ -37,8 +37,32 @@
 <nav>
   <header>
     <strong>Cue View</strong>
-    <button class="icon" title="Add a device by address" onclick={() => (adding = !adding)}>＋</button>
+    <span>
+      {#if canEdit()}<button class="icon" title="Add a device by address" onclick={() => (adding = !adding)}>＋</button>{/if}
+      <button class="icon" title="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
+    </span>
   </header>
+
+  {#if app.status?.settings.mode === 'client'}
+    {@const r = app.status.remote}
+    <button class="server {r?.state ?? 'waiting'}" onclick={() => (app.settingsOpen = true)}>
+      {#if !r}
+        Not connected: set the server address
+      {:else if r.state === 'live'}
+        <span class="dot live"></span> {r.server || r.address} · {r.role === 'edit' ? 'can edit' : 'view only'}
+      {:else if r.state === 'rejected'}
+        <span class="dot waiting"></span> Server refused: {r.detail}
+      {:else}
+        <span class="dot connecting"></span> {r.state === 'waiting' ? `Can't reach ${r.address}, retrying` : `Connecting to ${r.address}…`}
+      {/if}
+    </button>
+  {:else if app.status?.share?.running}
+    <button class="server live" onclick={() => (app.settingsOpen = true)}>
+      Sharing · {app.status.share.clients} app{app.status.share.clients === 1 ? '' : 's'} connected
+    </button>
+  {:else if app.status?.share?.error}
+    <button class="server rejected" onclick={() => (app.settingsOpen = true)}>Sharing failed: {app.status.share.error}</button>
+  {/if}
 
   {#if adding}
     <form onsubmit={submit}>
@@ -76,6 +100,7 @@
     {/each}
   </ul>
 
+  {#if canEdit()}
   <h4>
     On the network
     <button class="icon" title="Search again" onclick={rescan} disabled={app.scanning}>
@@ -95,6 +120,7 @@
       <li class="dim hint">{app.scanning ? 'Searching…' : 'Nothing new found.'}</li>
     {/each}
   </ul>
+  {/if}
 </nav>
 
 <style>
@@ -110,6 +136,10 @@
   .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .err { color: var(--bad); }
+  .server { display: flex; gap: 8px; align-items: center; width: calc(100% - 16px); margin: 0 8px 8px; text-align: left; font-size: 13px; border-radius: 8px; }
+  .server.live { background: #1f3a22; border-color: #2c5a31; }
+  .server.rejected, .server.waiting { background: #4a2420; border-color: #6a3430; }
+  .server.connecting { background: #3a2a14; border-color: #5a4424; }
   .found { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
   .hint { padding: 6px 8px; font-size: 13px; }
 </style>

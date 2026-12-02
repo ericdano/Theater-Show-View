@@ -23,6 +23,7 @@ use tokio::net::TcpStream;
 
 use crate::Emit;
 use crate::device::DeviceKind;
+use crate::net::Net;
 use crate::osc::{SlipDecoder, arg_str, msg, slip_encode};
 
 const SCAN_EVERY: Duration = Duration::from_secs(60);
@@ -48,16 +49,21 @@ pub struct Discovery {
     /// mDNS fullname → key, so removals can be applied.
     mdns_names: Mutex<HashMap<String, (DeviceKind, String)>>,
     scanning: AtomicBool,
+    stopped: AtomicBool,
     emit: Arc<dyn Emit>,
+    /// When non-empty, discovery only looks inside these networks.
+    networks: Vec<Net>,
 }
 
 impl Discovery {
-    pub fn new(emit: Arc<dyn Emit>) -> Arc<Self> {
+    pub fn new(emit: Arc<dyn Emit>, networks: Vec<Net>) -> Arc<Self> {
         Arc::new(Self {
             found: Mutex::default(),
             mdns_names: Mutex::default(),
             scanning: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
             emit,
+            networks,
         })
     }
 
@@ -109,12 +115,17 @@ impl Discovery {
             .spawn(move || me.run_mdns())
             .ok();
         let me = self.clone();
-        tauri::async_runtime::spawn(async move {
-            loop {
+        crate::spawn(async move {
+            while !me.stopped.load(Ordering::Relaxed) {
                 me.clone().scan().await;
                 tokio::time::sleep(SCAN_EVERY).await;
             }
         });
+    }
+
+    /// Stop Bonjour browsing and the periodic sweep.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
     }
 
     fn run_mdns(&self) {
@@ -125,6 +136,15 @@ impl Discovery {
                 return;
             }
         };
+        if !self.networks.is_empty() {
+            // Only listen for Bonjour on interfaces inside the allowed networks.
+            let _ = daemon.disable_interface(mdns_sd::IfKind::All);
+            for ip in local_ipv4s() {
+                if self.networks.iter().any(|n| n.contains(ip)) {
+                    let _ = daemon.enable_interface(mdns_sd::IfKind::Addr(IpAddr::V4(ip)));
+                }
+            }
+        }
         let rx = match daemon.browse("_qlab._tcp.local.") {
             Ok(rx) => rx,
             Err(e) => {
@@ -132,12 +152,22 @@ impl Discovery {
                 return;
             }
         };
-        while let Ok(event) = rx.recv() {
+        loop {
+            if self.stopped.load(Ordering::Relaxed) {
+                let _ = daemon.shutdown();
+                return;
+            }
+            let event = match rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(e) => e,
+                Err(mdns_sd::RecvTimeoutError::Timeout) => continue,
+                Err(mdns_sd::RecvTimeoutError::Disconnected) => return,
+            };
             match event {
                 mdns_sd::ServiceEvent::ServiceResolved(info) => {
                     let mut addrs: Vec<Ipv4Addr> = info.get_addresses_v4().into_iter().collect();
                     // Prefer routable addresses over link-local ones.
                     addrs.sort_by_key(|a| (a.is_link_local(), *a));
+                    addrs.retain(|a| self.networks.is_empty() || self.networks.iter().any(|n| n.contains(*a)));
                     let Some(ip) = addrs.first() else { continue };
                     let name = info
                         .get_fullname()
@@ -173,7 +203,7 @@ impl Discovery {
             return;
         }
         self.publish();
-        let targets = sweep_targets();
+        let targets = sweep_targets(&self.networks);
         log::info!("discovery: probing {} addresses", targets.len());
         let me = self.clone();
         futures::stream::iter(targets.into_iter().flat_map(|ip| {
@@ -205,8 +235,21 @@ fn own_addresses() -> HashSet<String> {
         .collect()
 }
 
-/// Every host address on each active IPv4 interface (capped per interface).
-pub fn sweep_targets() -> Vec<Ipv4Addr> {
+/// This computer's IPv4 addresses (excluding loopback).
+fn local_ipv4s() -> Vec<Ipv4Addr> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(v4) if !v4.ip.is_loopback() => Some(v4.ip),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every host address on each active IPv4 interface (capped per interface),
+/// limited to `networks` when that is non-empty.
+pub fn sweep_targets(networks: &[Net]) -> Vec<Ipv4Addr> {
     let mut out = HashSet::new();
     let ifaces = if_addrs::get_if_addrs().unwrap_or_default();
     let mut any_external = false;
@@ -217,9 +260,13 @@ pub fn sweep_targets() -> Vec<Ipv4Addr> {
             continue;
         }
         any_external = true;
-        out.extend(hosts_in(v4.ip, v4.prefixlen));
+        out.extend(
+            hosts_in(v4.ip, v4.prefixlen)
+                .into_iter()
+                .filter(|h| networks.is_empty() || networks.iter().any(|n| n.contains(*h))),
+        );
     }
-    if !any_external {
+    if !any_external && networks.is_empty() {
         out.insert(Ipv4Addr::LOCALHOST);
     }
     let mut v: Vec<Ipv4Addr> = out.into_iter().collect();

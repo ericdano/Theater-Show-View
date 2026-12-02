@@ -1,0 +1,199 @@
+//! Cue View engine, shared by the desktop/iOS app and the headless server.
+//!
+//! * [`device`]: one connection task per show device, with heartbeat and reconnects.
+//! * [`qlab`], [`eos`]: protocol logic.
+//! * [`discovery`]: Bonjour + subnet sweep.
+//! * [`notes`]: stagehand notes bound to cues.
+//! * [`server`]: shares a [`Core`] with Cue View apps over the network.
+//! * [`client`]: connects an app to a server instead of to devices.
+//!
+//! State leaves the engine only through [`Emit`] as named JSON events:
+//! `device-status`, `device-structure`, `device-live`, `device-name`,
+//! `device-removed`, `discovery`, `notes-changed`, `notes-active`.
+
+pub mod client;
+pub mod device;
+pub mod discovery;
+pub mod eos;
+pub mod net;
+pub mod notes;
+pub mod osc;
+pub mod qlab;
+pub mod server;
+pub mod store;
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, RwLock};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use device::{DeviceConfig, DeviceKind, DeviceManager};
+use discovery::Discovery;
+use notes::{Note, Notes};
+
+/// Where engine state goes: the app's UI, network clients, or a test log.
+pub trait Emit: Send + Sync + 'static {
+    fn emit(&self, event: &str, payload: Value);
+}
+
+/// Sends every event to several sinks (e.g. the local UI and the network server).
+#[derive(Default)]
+pub struct Fanout {
+    sinks: RwLock<Vec<Arc<dyn Emit>>>,
+}
+
+impl Fanout {
+    pub fn add(&self, sink: Arc<dyn Emit>) {
+        self.sinks.write().unwrap().push(sink);
+    }
+}
+
+impl Emit for Fanout {
+    fn emit(&self, event: &str, payload: Value) {
+        let sinks = self.sinks.read().unwrap().clone();
+        if let Some((last, rest)) = sinks.split_last() {
+            for s in rest {
+                s.emit(event, payload.clone());
+            }
+            last.emit(event, payload);
+        }
+    }
+}
+
+static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
+
+/// Tell the engine which Tokio runtime to use when called from outside one
+/// (the Tauri app calls this with its runtime during setup).
+pub fn set_runtime(handle: tokio::runtime::Handle) {
+    let _ = RUNTIME.set(handle);
+}
+
+pub fn spawn<F>(fut: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) => h.spawn(fut),
+        Err(_) => RUNTIME.get().expect("cueview_core::set_runtime was not called").spawn(fut),
+    }
+}
+
+/// What a network client may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Watch cues and notes.
+    View,
+    /// Also edit notes and devices.
+    Edit,
+}
+
+/// Every operation on the engine. The app's UI and network clients send the
+/// same requests, so standalone and client modes behave identically.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum Request {
+    GetState,
+    AddDevice { kind: DeviceKind, host: String, port: Option<u16>, name: Option<String> },
+    UpdateDevice { config: DeviceConfig },
+    RemoveDevice { id: String },
+    ReconnectDevice { id: String },
+    SetDeviceField { id: String, key: String, value: String },
+    Rescan,
+    SaveNote { note: Note },
+    DeleteNote { id: String },
+    ActivateNote { scope: String, note_id: Option<String> },
+}
+
+impl Request {
+    pub fn needs_edit(&self) -> bool {
+        !matches!(self, Request::GetState)
+    }
+}
+
+pub struct CoreConfig {
+    /// Folder for devices.json and notes.json; `None` keeps everything in memory.
+    pub data_dir: Option<PathBuf>,
+    /// Limit discovery to these networks (empty = all local networks).
+    pub networks: Vec<net::Net>,
+    /// Run discovery at all.
+    pub discovery: bool,
+}
+
+pub struct Core {
+    pub devices: DeviceManager,
+    pub notes: Arc<Notes>,
+    pub discovery: Arc<Discovery>,
+    pub emit: Arc<Fanout>,
+}
+
+impl Core {
+    /// Build the engine, load saved devices and notes, and start discovery.
+    pub fn start(cfg: CoreConfig, sinks: Vec<Arc<dyn Emit>>) -> Arc<Core> {
+        let fanout = Arc::new(Fanout::default());
+        for s in sinks {
+            fanout.add(s);
+        }
+        let emit: Arc<dyn Emit> = fanout.clone();
+        if let Some(d) = &cfg.data_dir {
+            let _ = std::fs::create_dir_all(d);
+            log::info!("data folder: {}", d.display());
+        }
+        let notes = Notes::new(cfg.data_dir.as_ref().map(|d| d.join("notes.json")));
+        let devices = DeviceManager::new(emit.clone(), notes.clone(), cfg.data_dir.as_ref().map(|d| d.join("devices.json")));
+        devices.load();
+        let discovery = Discovery::new(emit.clone(), cfg.networks);
+        if cfg.discovery {
+            discovery.start();
+        }
+        Arc::new(Core { devices, notes, discovery, emit: fanout })
+    }
+
+    /// Stop all device connections and discovery (used when switching modes).
+    pub fn shutdown(&self) {
+        self.devices.shutdown();
+        self.discovery.stop();
+    }
+
+    pub fn state(&self) -> Value {
+        json!({
+            "devices": self.devices.snapshots(),
+            "notes": self.notes.state(),
+            "discovery": self.discovery.state(),
+        })
+    }
+
+    pub async fn handle(&self, req: Request, role: Role) -> Result<Value, String> {
+        if req.needs_edit() && role != Role::Edit {
+            return Err("this connection is view-only".into());
+        }
+        let emit: Arc<dyn Emit> = self.emit.clone();
+        let ok = |_| Ok(Value::Null);
+        match req {
+            Request::GetState => Ok(self.state()),
+            Request::AddDevice { kind, host, port, name } => self
+                .devices
+                .add(kind, host, port, name.unwrap_or_default())
+                .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string())),
+            Request::UpdateDevice { config } => self.devices.update(config).and_then(ok),
+            Request::RemoveDevice { id } => self.devices.remove(&id).and_then(ok),
+            Request::ReconnectDevice { id } => self.devices.reconnect(&id).and_then(ok),
+            Request::SetDeviceField { id, key, value } => self.devices.set_field(&id, key, value).and_then(ok),
+            Request::Rescan => {
+                spawn(self.discovery.clone().scan());
+                Ok(Value::Null)
+            }
+            Request::SaveNote { note } => serde_json::to_value(self.notes.upsert(note, &emit)).map_err(|e| e.to_string()),
+            Request::DeleteNote { id } => {
+                self.notes.delete(&id, &emit);
+                Ok(Value::Null)
+            }
+            Request::ActivateNote { scope, note_id } => {
+                self.notes.activate(&scope, note_id, &emit);
+                Ok(Value::Null)
+            }
+        }
+    }
+}

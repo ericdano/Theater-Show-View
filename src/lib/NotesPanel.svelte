@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { activateNote, app, currentScope, editNoteForCue, notesFor, standbyIds } from './store.svelte';
+  import { activateNote, app, canEdit, currentScope, editNoteForCue, notesFor, standbyIds } from './store.svelte';
   import type { Device } from './types';
 
   let { device }: { device: Device } = $props();
@@ -20,7 +20,7 @@
 <aside class="notes">
   <header>
     <strong>Stagehand notes</strong>
-    {#if scope && standbyCue}
+    {#if scope && standbyCue && canEdit()}
       <button title="Add a note starting at the standby cue" onclick={() => editNoteForCue(scope, standbyCue)}>＋ At standby cue</button>
     {/if}
   </header>
@@ -52,16 +52,16 @@
     <ul>
       {#each notes as n (n.id)}
         <li class:on={n.id === current?.id}>
-          <button class="show" title="Show this note now" onclick={() => activateNote(scope.id, n.id)}>
+          <button class="show" title={canEdit() ? 'Show this note now' : ''} disabled={!canEdit()} onclick={() => activateNote(scope.id, n.id)}>
             <span class="q">{n.cueNumber || '?'}</span>
             <span class="t">{n.title || n.body.split('\n')[0] || '(empty: clears the note)'}</span>
             {#if n.trigger === 'standby'}<span class="tag">standby</span>{/if}
           </button>
-          <button class="icon" title="Edit" onclick={() => (app.editing = { ...n })}>✎</button>
+          {#if canEdit()}<button class="icon" title="Edit" onclick={() => (app.editing = { ...n })}>✎</button>{/if}
         </li>
       {:else}
         <li class="dim pad">
-          No notes yet. Click ◇ next to a cue to add one. A note stays up from its cue until the next note's cue.
+          No notes yet.{canEdit() ? " Click ◇ next to a cue to add one. A note stays up from its cue until the next note's cue." : ''}
         </li>
       {/each}
     </ul>
@@ -84,6 +84,7 @@
   ul { list-style: none; margin: 0; padding: 0 6px 20px; }
   li { display: flex; align-items: center; border-radius: 8px; }
   li.on { background: #2e3440; }
+  .show:disabled { cursor: default; }
   .show { flex: 1; display: flex; gap: 8px; align-items: baseline; background: none; border: none; text-align: left; min-width: 0; }
   .q { color: var(--warn); min-width: 36px; font-variant-numeric: tabular-nums; }
   .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }

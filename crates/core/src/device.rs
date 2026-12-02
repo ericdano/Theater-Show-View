@@ -149,6 +149,9 @@ pub trait Protocol: CueIndex + Send + 'static {
 pub const TICK: Duration = Duration::from_millis(100);
 /// UI updates are coalesced to at most one per this interval.
 const EMIT_INTERVAL: Duration = Duration::from_millis(50);
+/// Cue-list structure can be large (a big QLab show is hundreds of KB) and is
+/// relayed to every network client, so it is sent at most 4 times a second.
+const STRUCTURE_INTERVAL: Duration = Duration::from_millis(250);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 const BACKOFF_MIN: Duration = Duration::from_millis(500);
@@ -191,6 +194,7 @@ struct Runner {
     emit: Arc<dyn Emit>,
     shared: Shared,
     notes: Arc<Notes>,
+    last_structure: Instant,
 }
 
 impl Runner {
@@ -362,7 +366,11 @@ impl Runner {
             }
             self.emit.emit("device-name", json!({ "id": id, "defaultName": name }));
         }
-        if io.structure_dirty || force {
+        let send_structure =
+            force || (io.structure_dirty && self.last_structure.elapsed() >= STRUCTURE_INTERVAL);
+        if send_structure {
+            self.last_structure = Instant::now();
+            io.structure_dirty = false;
             let structure = self.proto.structure();
             if let Some(s) = self.shared.lock().unwrap().get_mut(&id) {
                 s.structure = structure.clone();
@@ -370,7 +378,7 @@ impl Runner {
             self.emit.emit("device-structure", json!({ "id": id, "structure": structure }));
             self.notes.refresh_from(&*self.proto, &self.emit);
         }
-        if io.live_dirty || io.structure_dirty || force {
+        if io.live_dirty || send_structure {
             let live = self.proto.live();
             if let Some(s) = self.shared.lock().unwrap().get_mut(&id) {
                 s.live = live.clone();
@@ -381,7 +389,6 @@ impl Runner {
             let events: Vec<CueEvent> = std::mem::take(&mut io.cue_events);
             self.notes.on_cue_events(&events, &*self.proto, &self.emit);
         }
-        io.structure_dirty = false;
         io.live_dirty = false;
     }
 
@@ -450,8 +457,9 @@ impl DeviceManager {
             emit: self.emit.clone(),
             shared: self.shared.clone(),
             notes: self.notes.clone(),
+            last_structure: Instant::now() - STRUCTURE_INTERVAL,
         };
-        tauri::async_runtime::spawn(runner.run());
+        crate::spawn(runner.run());
         snapshot
     }
 
@@ -531,6 +539,14 @@ impl DeviceManager {
         let mut v: Vec<DeviceSnapshot> = self.shared.lock().unwrap().values().cloned().collect();
         v.sort_by(|a, b| a.config.host.cmp(&b.config.host).then(a.config.id.cmp(&b.config.id)));
         v
+    }
+
+    /// Stop every device task (saved devices are kept on disk).
+    pub fn shutdown(&self) {
+        for (_, tx) in self.senders.lock().unwrap().drain() {
+            let _ = tx.send(Cmd::Shutdown);
+        }
+        self.shared.lock().unwrap().clear();
     }
 
     pub fn configs(&self) -> Vec<DeviceConfig> {

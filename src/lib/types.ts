@@ -57,6 +57,10 @@ export interface QlabWorkspace {
   version: string;
   permission: 'connecting' | 'ok' | 'badpass' | 'denied';
   hasPasscode: boolean;
+  /** Access QLab granted: 'view' | 'edit' | 'control' (QLab 5), '' (QLab 4). */
+  access: string;
+  /** True when QLab won't push updates (view-only access) and Cue View polls. */
+  polling: boolean;
   loading: number;
   lists: CueList[];
 }
@@ -137,4 +141,39 @@ export interface Scope {
   id: string;
   name: string;
   lists: CueList[];
+}
+
+export type Role = 'view' | 'edit';
+
+export interface Settings {
+  mode: 'standalone' | 'client';
+  serverAddress: string;
+  serverPasscode: string;
+  deviceName: string;
+  share: {
+    enabled: boolean;
+    port: number;
+    listen: string;
+    viewPasscode: string;
+    editPasscode: string;
+    name: string;
+  };
+  networks: string[];
+}
+
+export interface RemoteStatus {
+  state: 'connecting' | 'live' | 'waiting' | 'rejected';
+  detail: string;
+  address: string;
+  server: string;
+  role: Role | null;
+  retryInMs: number;
+}
+
+export interface AppStatus {
+  settings: Settings;
+  role: Role;
+  remote: RemoteStatus | null;
+  share: { running: boolean; port: number | null; clients: number; error: string } | null;
+  addresses: { interface: string; address: string; prefix: number }[];
 }

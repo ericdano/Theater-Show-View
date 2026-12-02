@@ -12,6 +12,45 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (port 53000) and Eos (port 3037). Link-local 169.254.x.x networks are included.
 - **Stagehand notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
 
+## Cue View server
+
+One computer talks to the show devices, and every other Cue View app connects to it:
+
+```text
+ lighting / show network (10.98.1.x)          general network (10.98.10.x)
+ ┌──────┐ ┌──────────┐                          ┌──────────┐ ┌──────────┐
+ │ QLab │ │ Eos      │                          │ SM laptop│ │ crew iPad│ …
+ └──┬───┘ └────┬─────┘                          └────┬─────┘ └────┬─────┘
+    └──── one connection each ────┐       ┌──── TCP port 47100 ───┘
+                              ┌───┴───────┴───┐
+                              │ Cue View      │
+                              │ server        │
+                              └───────────────┘
+```
+
+- **Each console and QLab machine is contacted once**, however many apps are watching.
+- **Apps connect by the server's IP address** on TCP port 47100. Nothing relies on broadcast or Bonjour, so apps can sit on other routed subnets. Only that one port needs to be allowed through.
+- **Bonjour and the discovery sweep can be limited to chosen networks**, such as `10.98.1.0/24`, so that traffic stays on the show network. A server with two network ports can also accept apps on just one of them.
+- **Notes live on the server**, so every iPad shows the same notes, and edits appear everywhere instantly.
+- **Two passcodes**: a *view* passcode for crew devices (watch only) and an *edit* passcode for SM/operators (notes and devices).
+- **Apps reconnect by themselves** if the server restarts or the network drops.
+
+Two ways to run a server:
+
+1. **Any Cue View desktop app**: open Settings ▸ *Act as a Cue View server*.
+2. **Headless** (rack Mac mini, Windows PC, Raspberry Pi):
+
+   ```sh
+   CUEVIEW_EDIT_PASSCODE=… CUEVIEW_VIEW_PASSCODE=… \
+     cueview-server --data-dir /srv/cueview --network 10.98.1.0/24
+   ```
+
+   `cueview-server --help` lists every option. Add devices from any app connected with the edit passcode.
+
+On each app, open Settings ▸ *Connect to a Cue View server* and enter the server's address and a passcode.
+
+Traffic is not encrypted, so use it on show networks you control.
+
 ## Stagehand notes
 
 Click ◇ next to any cue to attach a note to it. A note stays on screen from its cue until the next note's cue:
@@ -27,6 +66,10 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 - Tap a note in the list to show it now, as a manual override.
 - In QLab, a zero-length cue such as a Memo never registers as running. Cue View counts it as fired when the playhead steps from it to the next cue.
 
+## QLab access
+
+With no passcode, QLab 5 gives view-only OSC access and won't push live updates. Cue View then polls instead: the playhead and running cues several times a second, and the cue lists every few seconds. For instant updates, give a passcode more OSC access in QLab's workspace settings and enter it in the device's settings in Cue View.
+
 Notes are saved in the app's data folder (`notes.json`), next to `devices.json`.
 
 ## Developing
@@ -35,23 +78,28 @@ Requirements: Rust (stable), Node 20+.
 
 ```sh
 npm install
-npm run tauri dev          # run the app
-cd src-tauri && cargo test # unit tests + reconnect test against a fake QLab
-cargo run --example probe -- qlab 127.0.0.1 10   # headless: connect and print what arrives
-cargo run --example probe -- scan                # headless: one discovery sweep
+npm run tauri dev                 # run the app
+cargo test --workspace            # unit tests + end-to-end reconnect and relay tests
+cargo run -p cueview-server -- --help
+cargo run -p cueview-core --example probe -- qlab 127.0.0.1 10   # connect and print what arrives
+cargo run -p cueview-core --example probe -- scan                # one discovery sweep
+cargo run -p cueview-core --example probe -- remote 127.0.0.1:47100 PASSCODE
 ```
 
-Set `RUST_LOG=cueview_lib=trace` to log every OSC message sent and received.
+Set `RUST_LOG=cueview_core=trace` to log every OSC message sent and received.
 
 ### Layout
 
 | Path | What |
 | --- | --- |
-| `src-tauri/src/device.rs` | Connection lifecycle, reconnects, device manager |
-| `src-tauri/src/qlab.rs`, `eos.rs` | Protocol logic (no sockets, no UI; unit-tested) |
-| `src-tauri/src/notes.rs` | Which note is in effect, next-note preview, storage |
-| `src-tauri/src/discovery.rs` | Bonjour + subnet sweep |
-| `src-tauri/src/osc.rs` | SLIP framing for OSC over TCP |
+| `crates/core/src/device.rs` | Connection lifecycle, reconnects, device manager |
+| `crates/core/src/qlab.rs`, `eos.rs` | Protocol logic (no sockets, no UI; unit-tested) |
+| `crates/core/src/notes.rs` | Which note is in effect, next-note preview, storage |
+| `crates/core/src/discovery.rs`, `net.rs` | Bonjour + subnet sweep, network limits |
+| `crates/core/src/server.rs`, `client.rs` | Sharing with other apps; connecting to a server |
+| `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |
+| `crates/server/` | Headless `cueview-server` |
+| `src-tauri/src/lib.rs` | App host: settings, standalone / client mode |
 | `src/lib/` | Svelte UI: sidebar, cue table, notes panel, stage view |
 
 ### iOS

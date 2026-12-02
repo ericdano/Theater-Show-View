@@ -3,7 +3,9 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { ActiveNote, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, Scope } from './types';
+import type {
+  ActiveNote, AppStatus, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, Settings,
+} from './types';
 
 export const app = $state({
   devices: {} as Record<string, Device>,
@@ -18,7 +20,37 @@ export const app = $state({
   /** Note open in the editor (a fresh one has an empty id). */
   editing: null as Note | null,
   error: '' as string,
+  /** Mode, sharing and server connection, from the Rust side. */
+  status: null as AppStatus | null,
+  settingsOpen: false,
 });
+
+/** Whether this app may change devices and notes (false for view-only server clients). */
+export function canEdit() {
+  return app.status?.role !== 'view';
+}
+
+function applyState(s: {
+  devices: Device[];
+  notes: { notes: Note[]; active: Record<string, ActiveNote> };
+  discovery: { found: Found[]; scanning: boolean };
+}) {
+  const devices: Record<string, Device> = {};
+  for (const d of s.devices) devices[d.config.id] = d;
+  app.devices = devices;
+  app.notes = s.notes.notes;
+  app.active = s.notes.active;
+  app.found = s.discovery.found;
+  app.scanning = s.discovery.scanning;
+  if (!app.selectedId || !app.devices[app.selectedId]) {
+    const saved = localStorage.getItem('selected');
+    app.selectedId = saved && app.devices[saved] ? saved : (s.devices[0]?.config.id ?? null);
+  }
+}
+
+export async function refreshStatus() {
+  app.status = await invoke<AppStatus>('get_status');
+}
 
 let started = false;
 
@@ -56,25 +88,29 @@ export async function start() {
     listen<{ active: Record<string, ActiveNote> }>('notes-active', (e) => {
       app.active = e.payload.active;
     }),
+    // Full state after switching mode or (re)connecting to a server.
+    listen<Parameters<typeof applyState>[0]>('resync', (e) => applyState(e.payload)),
+    listen<AppStatus>('app-status', (e) => (app.status = e.payload)),
+    listen<RemoteStatus>('remote-status', (e) => {
+      if (app.status) {
+        app.status.remote = e.payload;
+        if (e.payload.role) app.status.role = e.payload.role;
+      }
+    }),
+    listen<{ count: number }>('server-clients', (e) => {
+      if (app.status?.share) app.status.share.clients = e.payload.count;
+    }),
   ]);
-  const s = await invoke<{
-    devices: Device[];
-    notes: { notes: Note[]; active: Record<string, ActiveNote> };
-    discovery: { found: Found[]; scanning: boolean };
-  }>('get_state');
-  for (const d of s.devices) app.devices[d.config.id] = d;
-  app.notes = s.notes.notes;
-  app.active = s.notes.active;
-  app.found = s.discovery.found;
-  app.scanning = s.discovery.scanning;
-  app.selectedId = localStorage.getItem('selected') ?? s.devices[0]?.config.id ?? null;
-  if (app.selectedId && !app.devices[app.selectedId]) app.selectedId = s.devices[0]?.config.id ?? null;
+  await refreshStatus();
+  const s = await call<Parameters<typeof applyState>[0]>('get_state');
+  if (s) applyState(s);
 }
 
+/** Every request goes through one command, answered locally or by the server. */
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
   try {
     app.error = '';
-    return await invoke<T>(cmd, args);
+    return await invoke<T>('call', { req: { cmd, ...args } });
   } catch (e) {
     app.error = String(e);
     return undefined;
@@ -174,4 +210,15 @@ export function editNoteForCue(scope: Scope, cue: CueRow) {
         body: '',
         updatedAt: 0,
       };
+}
+
+export async function saveSettings(settings: Settings) {
+  try {
+    app.error = '';
+    app.status = await invoke<AppStatus>('save_settings', { settings });
+    return true;
+  } catch (e) {
+    app.error = String(e);
+    return false;
+  }
 }

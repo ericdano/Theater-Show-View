@@ -85,6 +85,13 @@ struct Workspace {
     queued: HashSet<String>,
     refetch_lists_at: Option<Instant>,
     recently_fired: HashMap<String, Instant>,
+    /// Access QLab granted on connect: "view", "edit", "control" (QLab 5), or "" (QLab 4).
+    access: String,
+    /// Whether QLab pushes `/update` messages to us. QLab 5 refuses updates to
+    /// view-only connections (no passcode); then we poll instead.
+    pushes_updates: Option<bool>,
+    /// Next cue to re-read in the rolling refresh used while polling.
+    refresh_cursor: usize,
 }
 
 impl Workspace {
@@ -105,11 +112,28 @@ impl Workspace {
             queued: HashSet::new(),
             refetch_lists_at: None,
             recently_fired: HashMap::new(),
+            access: String::new(),
+            pushes_updates: None,
+            refresh_cursor: 0,
         }
     }
 
-    fn is_v4(&self) -> bool {
-        self.version.starts_with('4')
+    fn all_cue_ids(&self) -> Vec<String> {
+        fn walk(ws: &Workspace, ids: &[String], out: &mut Vec<String>) {
+            for id in ids {
+                out.push(id.clone());
+                if let Some(c) = ws.cues.get(id) {
+                    walk(ws, &c.children, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for l in &self.lists {
+            if let Some(c) = self.cues.get(l) {
+                walk(self, &c.children, &mut out);
+            }
+        }
+        out
     }
 
     fn queue_values(&mut self, id: &str) {
@@ -183,7 +207,9 @@ impl Qlab {
     }
 
     fn request_playheads(ws: &Workspace, io: &mut Io) {
-        let key = if ws.is_v4() { "playbackPositionId" } else { "playheadId" };
+        // QLab 5 spells it `playbackPositionID`; QLab 4 `playbackPositionId`
+        // (QLab 5 still answers the old forms but marks them deprecated).
+        let key = if ws.version.starts_with('4') { "playbackPositionId" } else { "playbackPositionID" };
         for list in &ws.lists {
             io.send(msg(format!("/workspace/{}/cue_id/{list}/{key}", ws.id), vec![]));
         }
@@ -195,11 +221,22 @@ impl Qlab {
         let (ws_id, rest) = split_workspace(path, body.get("workspace_id").and_then(Value::as_str));
 
         if status == "denied" {
-            if let Some(ws) = ws_id.as_deref().and_then(|id| self.ws(id))
-                && ws.permission != Permission::BadPass {
+            // A refused command is not a refused connection: without a passcode
+            // QLab 5 grants view access and refuses only some commands (notably
+            // `/updates`). Only a refused `/connect` means a passcode is needed.
+            let Some(ws) = ws_id.as_deref().and_then(|id| self.ws(id)) else { return };
+            match rest.as_str() {
+                "/connect" if ws.permission != Permission::BadPass => {
                     ws.permission = Permission::Denied;
                     io.structure_dirty = true;
                 }
+                "/updates" => {
+                    log::info!("QLab workspace {} refuses live updates (view-only access); polling instead", ws.name);
+                    ws.pushes_updates = Some(false);
+                    io.structure_dirty = true;
+                }
+                other => log::debug!("QLab refused {other}"),
+            }
             return;
         }
         if status == "error" {
@@ -220,11 +257,19 @@ impl Qlab {
                 let ok = reply.starts_with("ok");
                 if let Some(w) = self.ws(&ws) {
                     w.permission = if ok { Permission::Ok } else { Permission::BadPass };
+                    w.access = reply.strip_prefix("ok:").unwrap_or("").to_string();
+                    w.pushes_updates = None;
                     io.structure_dirty = true;
                 }
                 if ok {
                     io.send(msg(format!("/workspace/{ws}/updates"), vec![OscType::Int(1)]));
                     io.send(msg(format!("/workspace/{ws}/cueLists"), vec![]));
+                }
+            }
+            (Some(ws), "/updates") => {
+                if let Some(w) = self.ws(&ws) {
+                    w.pushes_updates = Some(true);
+                    io.structure_dirty = true;
                 }
             }
             (Some(ws), "/cueLists") => self.on_cue_lists(&ws, &data, io),
@@ -303,7 +348,7 @@ impl Qlab {
                     io.live_dirty = true;
                 }
             }
-            "playheadId" | "playbackPositionId" => {
+            "playheadId" | "playbackPositionId" | "playbackPositionID" => {
                 let pos = data.as_str().filter(|s| !s.is_empty() && *s != "none").map(str::to_string);
                 set_playhead(ws, cue_id, pos, io);
             }
@@ -577,6 +622,24 @@ impl Protocol for Qlab {
                 io.send(msg(format!("/workspace/{}/runningCues", ws.id), vec![]));
                 io.send(msg(format!("/workspace/{}/runningOrPausedCues", ws.id), vec![]));
             }
+            // Without pushed updates, poll for what updates would have told us.
+            if ws.pushes_updates == Some(false) {
+                if t.is_multiple_of(2) {
+                    Self::request_playheads(ws, io);
+                }
+                if t.is_multiple_of(30) {
+                    io.send(msg(format!("/workspace/{}/cueLists", ws.id), vec![]));
+                }
+                // Re-read cue details on a rolling cycle (~40 cues a second).
+                if t.is_multiple_of(5) && ws.values_queue.is_empty() {
+                    let ids = ws.all_cue_ids();
+                    for _ in 0..20.min(ids.len()) {
+                        let i = ws.refresh_cursor % ids.len();
+                        ws.refresh_cursor = i + 1;
+                        ws.queue_values(&ids[i]);
+                    }
+                }
+            }
             for id in ws.running.iter().take(MAX_ELAPSED_POLLS) {
                 io.send(msg(format!("/workspace/{}/cue_id/{id}/actionElapsed", ws.id), vec![]));
             }
@@ -617,6 +680,7 @@ impl Protocol for Qlab {
                 json!({
                     "id": ws.id, "name": ws.name, "version": ws.version,
                     "permission": ws.permission.as_str(), "hasPasscode": ws.has_passcode,
+                    "access": ws.access, "polling": ws.pushes_updates == Some(false),
                     "loading": ws.values_queue.len(), "lists": lists,
                 })
             })
@@ -727,6 +791,25 @@ mod tests {
         q.on_message(reply("/workspaces", json!({"data":[{"uniqueID":"W","displayName":"S","version":"5.0"}]})), &mut io);
         q.on_message(reply("/workspace/W/connect", json!({"workspace_id":"W","data":"badpass"})), &mut io);
         assert_eq!(q.structure()["workspaces"][0]["permission"], "badpass");
+    }
+
+    #[test]
+    fn view_only_access_polls_instead_of_asking_for_a_passcode() {
+        let mut q = loaded();
+        let mut io = Io::default();
+        q.on_message(reply("/workspace/W/updates", json!({"workspace_id":"W","status":"denied"})), &mut io);
+        let ws = &q.structure()["workspaces"][0];
+        assert_eq!(ws["permission"], "ok");
+        assert_eq!(ws["polling"], true);
+        let mut io = Io::default();
+        for _ in 0..30 {
+            q.on_tick(Instant::now(), &mut io);
+        }
+        assert!(io.out.iter().any(|m| m.addr == "/workspace/W/cue_id/L/playbackPositionID"));
+        assert!(io.out.iter().any(|m| m.addr == "/workspace/W/cueLists"));
+        // A refused connect still means a passcode is needed.
+        q.on_message(reply("/workspace/W/connect", json!({"workspace_id":"W","status":"denied"})), &mut io);
+        assert_eq!(q.structure()["workspaces"][0]["permission"], "denied");
     }
 
     #[test]

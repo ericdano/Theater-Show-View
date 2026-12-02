@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, currentScope, displayName, reconnectDevice, removeDevice, scopesOf, setField, updateDevice } from './store.svelte';
+  import { app, canEdit, currentScope, displayName, reconnectDevice, removeDevice, scopesOf, setField, updateDevice } from './store.svelte';
   import CueTable from './CueTable.svelte';
   import type { Device } from './types';
 
@@ -63,7 +63,7 @@
   <span class="dot {device.status.state}" title={device.status.detail}></span>
   <button onclick={() => (app.stageMode = true)} title="Full-screen notes for stagehands">Stage view</button>
   <button class:on={notesOpen} onclick={() => (notesOpen = !notesOpen)}>Notes</button>
-  <button class="icon" title="Device settings" onclick={openSettings}>⚙</button>
+  {#if canEdit()}<button class="icon" title="Device settings" onclick={openSettings}>⚙</button>{/if}
 </header>
 
 {#if settings}
@@ -87,7 +87,7 @@
 {#if device.status.state !== 'live'}
   <div class="banner">
     {device.status.state === 'connecting' ? 'Connecting…' : `Connection lost: ${device.status.detail}. Retrying in ${Math.ceil(device.status.retryInMs / 1000)}s.`}
-    <button onclick={() => reconnectDevice(id)}>Retry now</button>
+    {#if canEdit()}<button onclick={() => reconnectDevice(id)}>Retry now</button>{/if}
   </div>
 {/if}
 
@@ -99,7 +99,14 @@
   </div>
 {/if}
 
-{#if qlabWs && (qlabWs.permission === 'badpass' || qlabWs.permission === 'denied')}
+{#if qlabWs?.polling && qlabWs.permission === 'ok'}
+  <div class="info">
+    QLab gave view-only access, so changes are checked several times a second instead of arriving instantly.
+    For instant updates, give a passcode more OSC access in QLab's workspace settings and enter it in this device's settings.
+  </div>
+{/if}
+
+{#if canEdit() && qlabWs && (qlabWs.permission === 'badpass' || qlabWs.permission === 'denied')}
   <form class="banner" onsubmit={sendPasscode}>
     {qlabWs.permission === 'badpass' ? 'Wrong passcode for' : 'A passcode is needed for'} “{qlabWs.name}”.
     <input bind:value={passcode} placeholder="Passcode" />
@@ -138,6 +145,7 @@
   .row { display: flex; gap: 8px; width: 100%; }
   .grow { flex: 1; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #3a2a14; color: #f3d9a4; }
+  .info { padding: 6px 12px; background: #1d2633; color: #b9cde6; font-size: 13px; }
   .pad { padding: 8px 12px 0; border-bottom: 1px solid #3a3a3e; }
   .empty { margin: auto; padding: 40px; }
 </style>

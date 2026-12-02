@@ -1,10 +1,10 @@
 [package]
 name = "cueview"
-version = "2.0.0-alpha.1"
 description = "A dashboard for everything in your show"
-authors = ["Cue View contributors"]
-edition = "2024"
-license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
 
 [lib]
 # The `_lib` suffix avoids a name clash with the bin target on Windows.
@@ -15,25 +15,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+cueview-core = { path = "../crates/core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
-rosc = "0.11"
-mdns-sd = "0.22"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+log.workspace = true
+env_logger.workspace = true
 if-addrs = "0.15"
-uuid = { version = "1", features = ["v4", "serde"] }
-log = "0.4"
-env_logger = "0.11"
-futures = "0.3"
-
-[dev-dependencies]
-tokio = { version = "1", features = ["full", "test-util"] }
-
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = 3
-panic = "abort"
-strip = true
