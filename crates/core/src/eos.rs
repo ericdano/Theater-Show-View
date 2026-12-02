@@ -308,6 +308,7 @@ mod tests {
             host: "10.101.100.101".into(),
             port: 3037,
             fields: HashMap::new(),
+            enabled: true,
         })
     }
 

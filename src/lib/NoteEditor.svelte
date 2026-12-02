@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, deleteNote, saveNote } from './store.svelte';
+  import { app, confirmAction, deleteNote, saveNote } from './store.svelte';
   import type { Note } from './types';
 
   let { note }: { note: Note } = $props();
@@ -14,7 +14,7 @@
   }
 
   async function remove() {
-    if (draft.id && confirm('Delete this note?')) {
+    if (draft.id && (await confirmAction('Delete this note?', 'Delete'))) {
       await deleteNote(draft.id);
       app.editing = null;
     }

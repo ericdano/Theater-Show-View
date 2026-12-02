@@ -233,12 +233,62 @@ async fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) ->
     Ok(state.status().await)
 }
 
+/// A show's stagehand notes on disk (`*.cuenotes`, JSON).
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NotesFile {
+    format: String,
+    version: u32,
+    show: String,
+    saved_at: u64,
+    notes: Vec<cueview_core::notes::Note>,
+}
+
+const NOTES_FORMAT: &str = "cueview-notes";
+
+#[tauri::command]
+async fn export_notes(state: tauri::State<'_, AppState>, path: String, scope: String, show: String) -> Result<usize, String> {
+    let all = call(state, Request::GetState).await?;
+    let notes: Vec<cueview_core::notes::Note> =
+        serde_json::from_value(all["notes"]["notes"].clone()).map_err(|e| e.to_string())?;
+    let mut notes: Vec<_> = notes.into_iter().filter(|n| n.scope == scope).collect();
+    notes.sort_by(|a, b| a.cue_number.cmp(&b.cue_number));
+    let count = notes.len();
+    let file = NotesFile {
+        format: NOTES_FORMAT.into(),
+        version: 1,
+        show,
+        saved_at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+        notes,
+    };
+    let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("could not save {path}: {e}"))?;
+    Ok(count)
+}
+
+#[tauri::command]
+async fn import_notes(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    scope: String,
+    show: String,
+    replace: bool,
+) -> Result<Value, String> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("could not open {path}: {e}"))?;
+    let file: NotesFile = serde_json::from_str(&text).map_err(|e| format!("not a Cue View notes file: {e}"))?;
+    if file.format != NOTES_FORMAT {
+        return Err("not a Cue View notes file".into());
+    }
+    call(state, Request::ImportNotes { notes: file.notes, scope, scope_name: show, replace }).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             cueview_core::set_runtime(tauri::async_runtime::handle().inner().clone());
             let dir = app.path().app_data_dir().ok();
@@ -258,7 +308,7 @@ pub fn run() {
             app.manage(state);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, get_status, save_settings])
+        .invoke_handler(tauri::generate_handler![call, get_status, save_settings, export_notes, import_notes])
         .run(tauri::generate_context!())
         .expect("error while running Cue View");
 }

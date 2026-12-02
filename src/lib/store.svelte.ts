@@ -3,6 +3,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   ActiveNote, AppStatus, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, Settings,
 } from './types';
@@ -220,5 +221,57 @@ export async function saveSettings(settings: Settings) {
   } catch (e) {
     app.error = String(e);
     return false;
+  }
+}
+
+/** Disconnect from a device (it stays in the list) or connect again. */
+export const setDeviceEnabled = (d: Device, enabled: boolean) => updateDevice({ ...d.config, enabled });
+
+export const confirmAction = (text: string, okLabel = 'OK') =>
+  ask(text, { title: 'Cue View', kind: 'warning', okLabel, cancelLabel: 'Cancel' });
+
+const NOTES_FILTER = [{ name: 'Cue View notes', extensions: ['cuenotes'] }];
+
+/** Save a show's stagehand notes to a .cuenotes file. */
+export async function exportNotes(scope: Scope) {
+  const path = await save({
+    title: 'Save stagehand notes',
+    defaultPath: `${scope.name || 'Show'} notes.cuenotes`,
+    filters: NOTES_FILTER,
+  });
+  if (!path) return;
+  try {
+    const n = await invoke<number>('export_notes', { path, scope: scope.id, show: scope.name });
+    await message(`Saved ${n} note${n === 1 ? '' : 's'}.`, { title: 'Cue View' });
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+/** Load stagehand notes from a .cuenotes file into a show. */
+export async function importNotes(scope: Scope) {
+  const path = await open({ title: 'Load stagehand notes', filters: NOTES_FILTER, multiple: false, directory: false });
+  if (!path || Array.isArray(path)) return;
+  const existing = app.notes.filter((n) => n.scope === scope.id).length;
+  let replace = false;
+  if (existing > 0) {
+    replace = await ask(
+      `“${scope.name}” already has ${existing} note${existing === 1 ? '' : 's'}. Replace them with the file's notes, or add the file's notes to them?`,
+      { title: 'Load stagehand notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
+    );
+  }
+  try {
+    const r = await invoke<{ imported: number; byNumber: number; unmatched: string[]; skipped: number; removed: number }>(
+      'import_notes',
+      { path, scope: scope.id, show: scope.name, replace },
+    );
+    const lines = [`Loaded ${r.imported} note${r.imported === 1 ? '' : 's'} into “${scope.name}”.`];
+    if (r.removed) lines.push(`Replaced ${r.removed} existing note${r.removed === 1 ? '' : 's'}.`);
+    if (r.byNumber) lines.push(`${r.byNumber} matched by cue number (this is a different copy of the show).`);
+    if (r.skipped) lines.push(`${r.skipped} already here, skipped.`);
+    if (r.unmatched.length) lines.push(`No matching cue for: ${r.unmatched.join(', ')}. These notes show “?” until you attach them to a cue.`);
+    await message(lines.join('\n\n'), { title: 'Cue View' });
+  } catch (e) {
+    app.error = String(e);
   }
 }

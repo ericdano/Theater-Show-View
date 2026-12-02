@@ -19,6 +19,7 @@
 
   function statusText(s: (typeof devices)[number]['status']) {
     if (s.state === 'live') return 'Connected';
+    if (s.state === 'off') return 'Disconnected';
     if (s.state === 'connecting') return s.attempt ? `Connecting (try ${s.attempt + 1})` : 'Connecting';
     return `Retrying in ${Math.ceil(s.retryInMs / 1000)}s`;
   }

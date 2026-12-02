@@ -68,6 +68,20 @@ pub struct ActiveNote {
     pub next_note_id: Option<String>,
 }
 
+#[derive(Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSummary {
+    pub imported: usize,
+    /// Re-attached by cue number because the cue's id was not in this show.
+    pub by_number: usize,
+    /// Cue numbers (or titles) of notes whose cue was not found at all.
+    pub unmatched: Vec<String>,
+    /// Identical to a note already there.
+    pub skipped: usize,
+    /// Removed first (replace mode).
+    pub removed: usize,
+}
+
 #[derive(Default)]
 struct Inner {
     notes: Vec<Note>,
@@ -134,6 +148,60 @@ impl Notes {
         self.save(&inner);
         self.emit_notes(&inner, emit);
         self.emit_active(&inner, emit);
+    }
+
+    /// Load notes into a show (`scope`), re-attaching each to a cue:
+    /// by the cue's permanent id when the show is the same file, otherwise by
+    /// cue number. `replace` first removes the show's existing notes; otherwise
+    /// notes identical to one already there are skipped.
+    pub fn import(
+        &self,
+        incoming: Vec<Note>,
+        scope: &str,
+        scope_name: &str,
+        cues: &[(String, String, String)],
+        replace: bool,
+        emit: &Arc<dyn Emit>,
+    ) -> ImportSummary {
+        let mut sum = ImportSummary::default();
+        let mut inner = self.inner.lock().unwrap();
+        if replace {
+            let before = inner.notes.len();
+            inner.notes.retain(|n| n.scope != scope);
+            sum.removed = before - inner.notes.len();
+            if let Some(a) = inner.active.get_mut(scope) {
+                *a = ActiveNote::default();
+            }
+        }
+        for mut n in incoming {
+            if let Some((id, num, name)) = cues.iter().find(|(id, _, _)| *id == n.cue_id) {
+                (n.cue_id, n.cue_number, n.cue_name) = (id.clone(), num.clone(), name.clone());
+            } else if let Some((id, num, name)) =
+                cues.iter().find(|(_, num, _)| !num.is_empty() && *num == n.cue_number)
+            {
+                (n.cue_id, n.cue_number, n.cue_name) = (id.clone(), num.clone(), name.clone());
+                sum.by_number += 1;
+            } else {
+                sum.unmatched.push(if n.cue_number.is_empty() { n.title.clone() } else { n.cue_number.clone() });
+            }
+            n.scope = scope.to_string();
+            n.scope_name = scope_name.to_string();
+            let dup = inner.notes.iter().any(|m| {
+                m.scope == n.scope && m.cue_id == n.cue_id && m.title == n.title && m.body == n.body && m.trigger == n.trigger
+            });
+            if dup {
+                sum.skipped += 1;
+                continue;
+            }
+            n.id = uuid::Uuid::new_v4().to_string();
+            n.updated_at = now_secs();
+            inner.notes.push(n);
+            sum.imported += 1;
+        }
+        self.save(&inner);
+        self.emit_notes(&inner, emit);
+        self.emit_active(&inner, emit);
+        sum
     }
 
     /// Put a note up by hand (or clear with `None`) until the next cue changes it.
@@ -391,6 +459,35 @@ mod tests {
         let idx = List { standby: Some("9".into()) };
         n.on_cue_events(&[CueEvent::Standby { scope: "W".into(), cue_id: Some("9".into()) }], &idx, &e);
         assert_eq!(n.inner.lock().unwrap().active["W"].note_id.as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn import_rebinds_by_id_then_number() {
+        let (n, e) = setup();
+        let file = n.inner.lock().unwrap().notes.clone(); // notes on cues "3" and "9" in scope W
+        let mut stray = file[0].clone();
+        stray.cue_id = "gone".into();
+        stray.cue_number = "42".into();
+        // Target show: cue 3 has the same id; cue 9 has a new id but the same number.
+        let cues = vec![
+            ("3".to_string(), "3".to_string(), "Three".to_string()),
+            ("new9".to_string(), "9".to_string(), "Nine".to_string()),
+        ];
+        let mut incoming = file.clone();
+        incoming[1].cue_number = "9".into();
+        incoming.push(stray);
+        let sum = n.import(incoming, "W2", "Copy", &cues, false, &e);
+        assert_eq!(sum.imported, 3);
+        assert_eq!(sum.by_number, 1);
+        assert_eq!(sum.unmatched, vec!["42".to_string()]);
+        let notes = n.inner.lock().unwrap().notes.clone();
+        let w2: Vec<&Note> = notes.iter().filter(|x| x.scope == "W2").collect();
+        assert!(w2.iter().any(|x| x.cue_id == "new9" && x.cue_name == "Nine"));
+        // Loading the same file again adds nothing; replace swaps the show's notes.
+        let again = n.import(w2.iter().map(|x| (*x).clone()).collect(), "W2", "Copy", &cues, false, &e);
+        assert_eq!((again.imported, again.skipped), (0, 3));
+        let rep = n.import(vec![file[0].clone()], "W2", "Copy", &cues, true, &e);
+        assert_eq!((rep.removed, rep.imported), (3, 1));
     }
 
     #[test]

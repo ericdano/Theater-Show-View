@@ -88,3 +88,32 @@ async fn recovers_from_drop_and_from_silence() {
         server.abort();
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn disconnect_holds_off_until_reconnected() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = Arc::new(Log::default());
+    let mgr = DeviceManager::new(log.clone(), Notes::new(None), None);
+    let snap = mgr.add(DeviceKind::Qlab, "127.0.0.1".into(), Some(port), String::new()).unwrap();
+
+    let (s, _) = listener.accept().await.unwrap();
+    let server = tokio::spawn(fake_qlab(s, None));
+    assert!(wait_for(&log, |l| l.cue_count() == 2, 5).await);
+
+    // Disconnect: the socket closes and no new connection is attempted.
+    let mut cfg = snap.config.clone();
+    cfg.enabled = false;
+    mgr.update(cfg.clone()).unwrap();
+    assert!(wait_for(&log, |l| l.states().last().map(String::as_str) == Some("off"), 5).await);
+    assert!(tokio::time::timeout(Duration::from_secs(3), server).await.is_ok(), "server saw the socket close");
+    assert!(tokio::time::timeout(Duration::from_secs(3), listener.accept()).await.is_err(), "no reconnect while off");
+
+    // Connect again.
+    cfg.enabled = true;
+    mgr.update(cfg).unwrap();
+    let (s, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await.expect("reconnected").unwrap();
+    let server = tokio::spawn(fake_qlab(s, None));
+    assert!(wait_for(&log, |l| l.states().last().map(String::as_str) == Some("live"), 5).await);
+    server.abort();
+}

@@ -105,6 +105,8 @@ pub enum Request {
     SaveNote { note: Note },
     DeleteNote { id: String },
     ActivateNote { scope: String, note_id: Option<String> },
+    /// Load notes from a file into a show (see [`notes::Notes::import`]).
+    ImportNotes { notes: Vec<Note>, scope: String, scope_name: String, replace: bool },
 }
 
 impl Request {
@@ -157,6 +159,31 @@ impl Core {
         self.discovery.stop();
     }
 
+    /// (id, number, name) of every cue in a show, from the devices' current cue lists.
+    pub fn cues_in_scope(&self, scope: &str) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        let mut take = |lists: &Value| {
+            for l in lists.as_array().into_iter().flatten() {
+                for c in l["cues"].as_array().into_iter().flatten() {
+                    let s = |k: &str| c[k].as_str().unwrap_or_default().to_string();
+                    out.push((s("id"), s("number"), s("name")));
+                }
+            }
+        };
+        for d in self.devices.snapshots() {
+            let st = &d.structure;
+            if st["kind"] == "eos" && st["scope"] == scope {
+                take(&st["lists"]);
+            }
+            for w in st["workspaces"].as_array().into_iter().flatten() {
+                if w["id"] == scope {
+                    take(&w["lists"]);
+                }
+            }
+        }
+        out
+    }
+
     pub fn state(&self) -> Value {
         json!({
             "devices": self.devices.snapshots(),
@@ -193,6 +220,11 @@ impl Core {
             Request::ActivateNote { scope, note_id } => {
                 self.notes.activate(&scope, note_id, &emit);
                 Ok(Value::Null)
+            }
+            Request::ImportNotes { notes, scope, scope_name, replace } => {
+                let cues = self.cues_in_scope(&scope);
+                let sum = self.notes.import(notes, &scope, &scope_name, &cues, replace, &emit);
+                serde_json::to_value(sum).map_err(|e| e.to_string())
             }
         }
     }

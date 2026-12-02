@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { activateNote, app, canEdit, currentScope, editNoteForCue, notesFor, standbyIds } from './store.svelte';
+  import { activateNote, app, canEdit, currentScope, editNoteForCue, exportNotes, importNotes, notesFor, standbyIds } from './store.svelte';
   import type { Device } from './types';
 
   let { device }: { device: Device } = $props();
@@ -48,7 +48,13 @@
       </section>
     {/if}
 
-    <h4>All notes · {scope.name}</h4>
+    <h4>
+      <span>All notes · {scope.name}</span>
+      <span class="file">
+        {#if canEdit()}<button onclick={() => importNotes(scope)} title="Load notes for this show from a .cuenotes file">Load…</button>{/if}
+        <button onclick={() => exportNotes(scope)} disabled={notes.length === 0} title="Save this show's notes to a .cuenotes file">Save…</button>
+      </span>
+    </h4>
     <ul>
       {#each notes as n (n.id)}
         <li class:on={n.id === current?.id}>
@@ -80,6 +86,9 @@
   h2 { margin: 4px 0; font-size: 20px; font-weight: 600; }
   .body { white-space: pre-wrap; margin: 4px 0 0; font-size: 16px; line-height: 1.4; user-select: text; -webkit-user-select: text; }
   .next { opacity: 0.8; }
+  h4 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .file { display: flex; gap: 4px; }
+  .file button { font-size: 11px; padding: 2px 8px; text-transform: none; letter-spacing: 0; }
   h4 { margin: 10px 12px 4px; color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
   ul { list-style: none; margin: 0; padding: 0 6px 20px; }
   li { display: flex; align-items: center; border-radius: 8px; }

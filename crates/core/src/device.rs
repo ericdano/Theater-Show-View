@@ -62,12 +62,19 @@ pub struct DeviceConfig {
     /// Plugin-specific settings, e.g. QLab `passcode`.
     #[serde(default)]
     pub fields: HashMap<String, String>,
+    /// When false the device is kept (settings, cue list) but not connected.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceStatus {
-    /// `connecting` | `live` | `waiting`
+    /// `connecting` | `live` | `waiting` | `off` (disconnected by the user)
     pub state: &'static str,
     /// Human-readable reason for the last disconnect, if any.
     pub detail: String,
@@ -202,6 +209,23 @@ impl Runner {
         let mut attempt: u32 = 0;
         let mut detail = String::new();
         loop {
+            if !self.cfg.enabled {
+                // Disconnected by the user: hold no connection until re-enabled.
+                self.set_status(DeviceStatus { state: "off", detail: String::new(), attempt: 0, retry_in_ms: 0 });
+                match self.rx.recv().await {
+                    None | Some(Cmd::Shutdown) => return,
+                    Some(Cmd::Reconfigure(cfg)) => self.reconfigure(cfg),
+                    Some(Cmd::SetField(k, v)) => {
+                        self.cfg.fields.insert(k.clone(), v.clone());
+                        let mut io = Io::default();
+                        self.proto.set_field(&k, &v, &mut io);
+                    }
+                    Some(Cmd::ReconnectNow) => {}
+                }
+                attempt = 0;
+                detail.clear();
+                continue;
+            }
             self.set_status(DeviceStatus::connecting(attempt, detail.clone()));
             let addr = (self.cfg.host.clone(), self.cfg.port);
             let end = match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
@@ -341,7 +365,8 @@ impl Runner {
                     Some(Cmd::Reconfigure(cfg)) => {
                         let needs_reconnect = cfg.host != self.cfg.host
                             || cfg.port != self.cfg.port
-                            || cfg.kind != self.cfg.kind;
+                            || cfg.kind != self.cfg.kind
+                            || cfg.enabled != self.cfg.enabled;
                         if needs_reconnect {
                             return SessionEnd::Reconfigure(cfg);
                         }
@@ -478,6 +503,7 @@ impl DeviceManager {
             host,
             port: port.unwrap_or(kind.default_port()),
             fields: HashMap::new(),
+            enabled: true,
         };
         let snap = self.spawn(cfg);
         self.save();

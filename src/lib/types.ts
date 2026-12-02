@@ -9,10 +9,12 @@ export interface DeviceConfig {
   host: string;
   port: number;
   fields: Record<string, string>;
+  /** False when disconnected by the user (kept, but not connected). */
+  enabled: boolean;
 }
 
 export interface DeviceStatus {
-  state: 'connecting' | 'live' | 'waiting';
+  state: 'connecting' | 'live' | 'waiting' | 'off';
   detail: string;
   attempt: number;
   retryInMs: number;

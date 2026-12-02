@@ -40,6 +40,7 @@ label { color: var(--dim); font-size: 13px; }
 .dot.live { background: var(--live); }
 .dot.connecting { background: var(--warn); }
 .dot.waiting { background: var(--bad); }
+.dot.off { background: transparent; border: 1px solid #5a5a5e; }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .tabs button { border-radius: 6px 6px 0 0; border-bottom: none; color: var(--dim); }
 .tabs button.on { color: var(--text); background: #343438; }

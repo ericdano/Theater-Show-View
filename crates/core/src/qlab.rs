@@ -742,6 +742,7 @@ mod tests {
             host: "127.0.0.1".into(),
             port: 53000,
             fields: HashMap::from([("passcode".into(), "1234".into())]),
+            enabled: true,
         }
     }
 

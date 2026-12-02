@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, canEdit, currentScope, displayName, reconnectDevice, removeDevice, scopesOf, setField, updateDevice } from './store.svelte';
+  import { app, canEdit, confirmAction, currentScope, displayName, reconnectDevice, removeDevice, scopesOf, setDeviceEnabled, setField, updateDevice } from './store.svelte';
   import CueTable from './CueTable.svelte';
   import type { Device } from './types';
 
@@ -38,7 +38,10 @@
   }
 
   async function remove() {
-    if (confirm(`Remove ${displayName(device)}? Its notes are kept.`)) await removeDevice(id);
+    if (await confirmAction(`Remove ${displayName(device)} from Cue View? Its stagehand notes are kept.`, 'Remove')) {
+      settings = false;
+      await removeDevice(id);
+    }
   }
 
   function pick(key: 'workspace' | 'list', value: string) {
@@ -61,6 +64,13 @@
     </span>
   </div>
   <span class="dot {device.status.state}" title={device.status.detail}></span>
+  {#if canEdit()}
+    {#if device.config.enabled}
+      <button onclick={() => setDeviceEnabled(device, false)} title="Close the connection to this device (it stays in the list)">Disconnect</button>
+    {:else}
+      <button class="primary" onclick={() => setDeviceEnabled(device, true)}>Connect</button>
+    {/if}
+  {/if}
   <button onclick={() => (app.stageMode = true)} title="Full-screen notes for stagehands">Stage view</button>
   <button class:on={notesOpen} onclick={() => (notesOpen = !notesOpen)}>Notes</button>
   {#if canEdit()}<button class="icon" title="Device settings" onclick={openSettings}>⚙</button>{/if}
@@ -84,7 +94,12 @@
   </form>
 {/if}
 
-{#if device.status.state !== 'live'}
+{#if device.status.state === 'off'}
+  <div class="banner off">
+    Disconnected. Cue View is not talking to this device{device.structure ? '; showing the last known cues' : ''}.
+    {#if canEdit()}<button class="primary" onclick={() => setDeviceEnabled(device, true)}>Connect</button>{/if}
+  </div>
+{:else if device.status.state !== 'live'}
   <div class="banner">
     {device.status.state === 'connecting' ? 'Connecting…' : `Connection lost: ${device.status.detail}. Retrying in ${Math.ceil(device.status.retryInMs / 1000)}s.`}
     {#if canEdit()}<button onclick={() => reconnectDevice(id)}>Retry now</button>{/if}
@@ -145,6 +160,7 @@
   .row { display: flex; gap: 8px; width: 100%; }
   .grow { flex: 1; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #3a2a14; color: #f3d9a4; }
+  .banner.off { background: #26262a; color: var(--dim); }
   .info { padding: 6px 12px; background: #1d2633; color: #b9cde6; font-size: 13px; }
   .pad { padding: 8px 12px 0; border-bottom: 1px solid #3a3a3e; }
   .empty { margin: auto; padding: 40px; }
