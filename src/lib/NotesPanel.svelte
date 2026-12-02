@@ -67,7 +67,10 @@
     </section>
     {#if next}
       <section class="next">
-        <div class="label">Next at cue {next.cueNumber}</div>
+        <div class="label">
+          Next at cue {next.cueNumber}
+          {#if next.trigger === 'standby' && standbyCue?.id === next.cueId}<span class="tag ready">get ready: before the GO</span>{/if}
+        </div>
         <div>{next.title || next.body.split('\n')[0]}</div>
       </section>
     {/if}
@@ -127,6 +130,7 @@
   h2 { margin: 4px 0; font-size: 20px; font-weight: 600; }
   .body { white-space: pre-wrap; margin: 4px 0 0; font-size: 16px; line-height: 1.4; user-select: text; -webkit-user-select: text; }
   .next { opacity: 0.8; }
+  .tag.ready { color: #000; background: var(--warn); border-color: var(--warn); font-weight: 600; }
   h4 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .file { display: flex; gap: 4px; }
   .file button { font-size: 12px; padding: 3px 8px; }

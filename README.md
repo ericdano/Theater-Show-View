@@ -10,7 +10,7 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (port 53000) and Eos (port 3037). Link-local 169.254.x.x networks are included.
-- **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew that also shows each running cue with its time left.
+- **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew, split into **Now** (running cues with time left, and the note in effect) and **Up next** (the standby cue and the next note), with a draggable divider.
 - **Arrangeable window, remembered on each device:**
   - the device list collapses to a slim strip (« or ⌘B), and its width can be dragged;
   - the Stage Crew notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it). Its size is a share of the window, so it grows and shrinks with the window;
@@ -64,7 +64,7 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 
 - Notes follow the cue's permanent ID, so renumbering cues doesn't break them.
 - If the operator jumps back in rehearsal, the note shown is the latest note at or before the cue that was fired.
-- A note can instead appear when its cue goes to **standby** rather than when it's fired.
+- A note can be marked **before the GO** (standby). It's flagged *Get ready* as soon as its cue is on standby, so crew can act before the GO, and becomes the current note when the cue fires. It never hides the note for a cue that's still running.
 - If Cue View opens mid-show, it works out the current note from the playhead.
 - The next note and its cue number are always previewed.
 - A note with no text clears the screen from its cue on.

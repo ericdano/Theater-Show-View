@@ -4,14 +4,17 @@
 //! harmless) in a *scope*: a QLab workspace or an Eos show. The note in effect
 //! is decided like this:
 //!
-//! * **GO notes** (default): when any cue fires, the note in effect becomes the
-//!   latest GO note at or before that cue in its cue list. Running forward this
-//!   means "note from cue 3 stays up until cue 9 (the next note) fires"; it also
-//!   stays correct when the operator jumps back in rehearsal.
-//! * **Standby notes**: take effect as soon as their cue is on standby.
+//! * When any cue fires, the note in effect becomes the latest note at or
+//!   before that cue in its cue list. Running forward this means "note from
+//!   cue 3 stays up until cue 9 (the next note) fires"; it also stays correct
+//!   when the operator jumps back in rehearsal.
+//! * The next note (the first at or after the standby cue) is offered as
+//!   "up next". A note marked **standby** is one the crew must act on *before*
+//!   the GO: the UI flags it when its cue reaches standby. It still only
+//!   becomes the note in effect when its cue fires, so it never hides the note
+//!   for the cue that is running.
 //! * When Cue View connects mid-show and nothing has fired yet, the note is
 //!   inferred from the playhead (marked `inferred`).
-//! * The next note after the playhead is offered as a preview.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -222,7 +225,7 @@ impl Notes {
         for e in events {
             match e {
                 CueEvent::Fired { scope, cue_id } => {
-                    if let Some(note) = resolve_go(&inner.notes, scope, cue_id, index) {
+                    if let Some(note) = resolve_fired(&inner.notes, scope, cue_id, index) {
                         let a = inner.active.entry(scope.clone()).or_default();
                         a.note_id = note;
                         a.cue_id = Some(cue_id.clone());
@@ -230,20 +233,7 @@ impl Notes {
                         a.manual = false;
                     }
                 }
-                CueEvent::Standby { scope, cue_id: Some(cue_id) } => {
-                    let hit = inner
-                        .notes
-                        .iter()
-                        .find(|n| n.scope == *scope && n.trigger == Trigger::Standby && n.cue_id == *cue_id)
-                        .map(|n| n.id.clone());
-                    if let Some(id) = hit {
-                        let a = inner.active.entry(scope.clone()).or_default();
-                        a.note_id = Some(id);
-                        a.cue_id = Some(cue_id.clone());
-                        a.inferred = false;
-                        a.manual = false;
-                    }
-                }
+                // Standby only moves the "up next" preview (update_derived).
                 CueEvent::Standby { .. } => {}
             }
             let scope = match e {
@@ -291,8 +281,10 @@ impl Notes {
 
 /// Which GO note is in effect after `cue_id` fires. `None` = no change
 /// (the cue is not in a list that has notes); `Some(None)` = no note.
-fn resolve_go(notes: &[Note], scope: &str, cue_id: &str, index: &dyn CueIndex) -> Option<Option<String>> {
-    let go = || notes.iter().filter(|n| n.scope == scope && n.trigger == Trigger::Go);
+/// The note in effect after `cue_id` fires: the latest note at or before it in
+/// its list. `None` when that list has no notes (leave the current note alone).
+fn resolve_fired(notes: &[Note], scope: &str, cue_id: &str, index: &dyn CueIndex) -> Option<Option<String>> {
+    let go = || notes.iter().filter(|n| n.scope == scope);
     if let Some(n) = go().find(|n| n.cue_id == cue_id) {
         return Some(Some(n.id.clone()));
     }
@@ -335,11 +327,11 @@ fn update_derived(inner: &mut Inner, scope: &str, index: &dyn CueIndex) {
         }
     }
 
-    // Inference: latest GO note strictly before the standby cue.
+    // Inference: latest note strictly before the standby cue.
     let mut inferred: Option<(usize, String)> = None;
     for (list, pos) in &positions {
         for (n, l, p) in &located {
-            if n.trigger == Trigger::Go && l == list && p < pos && inferred.as_ref().is_none_or(|(bp, _)| p >= bp) {
+            if l == list && p < pos && inferred.as_ref().is_none_or(|(bp, _)| p >= bp) {
                 inferred = Some((*p, n.id.clone()));
             }
         }
@@ -451,14 +443,18 @@ mod tests {
     }
 
     #[test]
-    fn standby_note_shows_on_standby() {
+    fn standby_note_is_up_next_until_its_cue_fires() {
         let (n, e) = setup();
         let mut note = n.inner.lock().unwrap().notes[1].clone();
         note.trigger = Trigger::Standby;
         n.upsert(note, &e);
         let idx = List { standby: Some("9".into()) };
+        assert_eq!(fire(&n, &e, &idx, "3").as_deref(), Some("n3"));
+        // Cue 9 on standby: its note is up next, and cue 3's note stays in effect.
         n.on_cue_events(&[CueEvent::Standby { scope: "W".into(), cue_id: Some("9".into()) }], &idx, &e);
-        assert_eq!(n.inner.lock().unwrap().active["W"].note_id.as_deref(), Some("n9"));
+        let a = n.inner.lock().unwrap().active["W"].clone();
+        assert_eq!((a.note_id.as_deref(), a.next_note_id.as_deref()), (Some("n3"), Some("n9")));
+        assert_eq!(fire(&n, &e, &idx, "9").as_deref(), Some("n9"));
     }
 
     #[test]

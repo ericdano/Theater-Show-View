@@ -12,6 +12,8 @@ export interface Layout {
   notesFraction: number;
   /** Inside the notes panel: share taken by "Now" (current + next) vs "All notes". */
   notesInnerSplit: number;
+  /** Stage view: share taken by "Now" vs "Up next". */
+  stageSplit: number;
 }
 
 export const DEFAULT_LAYOUT: Layout = {
@@ -21,6 +23,7 @@ export const DEFAULT_LAYOUT: Layout = {
   notesDock: 'right',
   notesFraction: 0.3,
   notesInnerSplit: 0.45,
+  stageSplit: 0.6,
 };
 
 /** Default notes share when docked above or below the cues. */

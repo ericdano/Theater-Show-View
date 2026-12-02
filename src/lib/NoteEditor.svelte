@@ -31,10 +31,10 @@
       <textarea rows="8" bind:value={draft.body} placeholder="What crew need to know or do from this cue until the next note"></textarea>
     </label>
     <label>
-      Show this note
+      Crew act on this note
       <select bind:value={draft.trigger}>
         <option value="go">when cue {draft.cueNumber} is fired (GO)</option>
-        <option value="standby">as soon as cue {draft.cueNumber} is on standby</option>
+        <option value="standby">before the GO: flag it when cue {draft.cueNumber} is on standby</option>
       </select>
     </label>
     <p class="dim hint">
