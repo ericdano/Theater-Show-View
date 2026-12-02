@@ -187,6 +187,18 @@ export function notesFor(scope: Scope): Note[] {
     .sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9));
 }
 
+/** QLab's time format: `mm:ss.cc`, with hours (`h:mm:ss.cc`) from one hour up. */
+export function formatQlabTime(secs: number | undefined | null): string {
+  if (secs == null || secs < 0 || Number.isNaN(secs)) return '';
+  const cs = Math.round(secs * 100); // whole hundredths, so 59.999 shows as 01:00.00
+  const h = Math.floor(cs / 360000);
+  const m = Math.floor(cs / 6000) % 60;
+  const s = Math.floor(cs / 100) % 60;
+  const c = cs % 100;
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${h ? `${h}:` : ''}${p2(m)}:${p2(s)}.${p2(c)}`;
+}
+
 export function formatTime(secs: number | undefined | null): string {
   if (secs == null || secs < 0 || Number.isNaN(secs)) return '';
   const m = Math.floor(secs / 60);

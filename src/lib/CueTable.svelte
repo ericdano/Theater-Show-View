@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, canEdit, editNoteForCue, formatTime, standbyIds } from './store.svelte';
+  import { app, canEdit, editNoteForCue, formatQlabTime, formatTime, standbyIds } from './store.svelte';
   import type { CueList, CueRow, Device, EosLive, QlabLive, Scope } from './types';
 
   let { device, scope, list }: { device: Device; scope: Scope; list: CueList } = $props();
@@ -40,8 +40,8 @@
 
   function remaining(c: CueRow): string {
     const el = qlive?.elapsed[c.id];
-    if (el == null || !c.duration) return formatTime(c.duration);
-    return '-' + formatTime(Math.max(0, c.duration - el));
+    if (el == null || !c.duration) return formatQlabTime(c.duration ?? 0);
+    return '-' + formatQlabTime(Math.max(0, c.duration - el));
   }
 
   const colorMap: Record<string, string> = {
@@ -96,9 +96,9 @@
             {#if p != null}<div class="bar"><div style:width="{p * 100}%"></div></div>{/if}
           </td>
           {#if isQlab}
-            <td class="t">{c.preWait ? formatTime(c.preWait) : ''}</td>
-            <td class="t">{remaining(c)}</td>
-            <td class="t">{c.postWait ? formatTime(c.postWait) : ''}{c.continueMode === 1 ? ' ↓' : c.continueMode === 2 ? ' ↘' : ''}</td>
+            <td class="t" class:zero={!c.preWait}>{formatQlabTime(c.preWait ?? 0)}</td>
+            <td class="t" class:zero={!c.duration && !qlive?.elapsed[c.id]}>{remaining(c)}</td>
+            <td class="t" class:zero={!c.postWait}>{formatQlabTime(c.postWait ?? 0)}{c.continueMode === 1 ? ' ↓' : c.continueMode === 2 ? ' ↘' : ''}</td>
           {:else}
             <td class="t">{formatTime(c.duration)}</td>
             <td class="t">{c.follow != null && c.follow >= 0 ? formatTime(c.follow) : ''}</td>
@@ -120,7 +120,8 @@
   td { padding: 6px 8px; border-bottom: 1px solid #242427; vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .n { width: 34px; padding: 4px; text-align: center; }
   .num { width: 80px; }
-  .t { width: 82px; text-align: right; font-variant-numeric: tabular-nums; }
+  .t { width: 100px; text-align: right; font-variant-numeric: tabular-nums; }
+  .t.zero { color: #55555a; }
   .f { width: 70px; color: var(--dim); }
   .name { position: relative; }
   .cue-notes { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
