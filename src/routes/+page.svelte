@@ -7,6 +7,7 @@
   import StageView from '$lib/StageView.svelte';
   import NoteEditor from '$lib/NoteEditor.svelte';
   import Settings from '$lib/Settings.svelte';
+  import ConnectPanel from '$lib/ConnectPanel.svelte';
 
   let sidebar = $state(true);
   let notesOpen = $state(true);
@@ -33,12 +34,19 @@
   <main class:no-sidebar={!sidebar} class:no-notes={!notesOpen || !device}>
     {#if sidebar}<Sidebar />{/if}
     <section class="center">
-      {#if device}
+      {#if app.status?.settings.mode === 'client' && (!app.status.settings.serverAddress || (!device && app.status.remote?.state !== 'live'))}
+        <ConnectPanel />
+      {:else if device}
         <DeviceView {device} bind:sidebar bind:notesOpen />
       {:else}
         <div class="empty">
-          <h2>No device selected</h2>
-          <p class="dim">Devices found on the network appear on the left. Add one to start.</p>
+          {#if app.status?.settings.mode === 'client'}
+            <h2>No devices on the server yet</h2>
+            <p class="dim">Devices added on the server (by someone with the edit passcode) appear here.</p>
+          {:else}
+            <h2>No device selected</h2>
+            <p class="dim">Devices found on the network appear on the left. Add one to start.</p>
+          {/if}
         </div>
       {/if}
     </section>

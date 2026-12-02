@@ -47,7 +47,7 @@ Two ways to run a server:
 
    `cueview-server --help` lists every option. Add devices from any app connected with the edit passcode.
 
-On each app, open Settings ▸ *Connect to a Cue View server* and enter the server's address and a passcode.
+**Apps start in server mode by default.** On first launch the app asks for the server's address and passcode. Using a device on its own, talking to QLab and the consoles directly, is a deliberate switch: on that first screen, or later in Settings. This means a crew device left at its defaults never contacts a show device itself. A saved choice is kept.
 
 Traffic is not encrypted, so use it on show networks you control.
 

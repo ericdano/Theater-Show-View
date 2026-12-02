@@ -1,9 +1,10 @@
 //! Cue View app (macOS, Windows, iOS). The engine lives in `cueview-core`;
 //! this crate hosts it in a Tauri window and adds two network roles:
 //!
-//! * **Standalone** (default): talks to devices itself. Optionally *shares*
-//!   them with other Cue View apps by running a server.
-//! * **Client**: connects to a Cue View server and shows its devices and notes.
+//! * **Client** (default): connects to a Cue View server and shows its devices
+//!   and notes; never contacts show devices itself.
+//! * **Standalone**: talks to devices itself. Optionally *shares* them with
+//!   other Cue View apps by running a server.
 //!
 //! Switching mode applies immediately (no restart, which iOS can't do).
 
@@ -32,8 +33,10 @@ impl Emit for TauriEmit {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Mode {
-    #[default]
     Standalone,
+    /// Default: crew devices should go through a server so show devices are
+    /// contacted once. Talking to devices directly is a deliberate choice.
+    #[default]
     Client,
 }
 

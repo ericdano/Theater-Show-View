@@ -29,12 +29,12 @@
     <fieldset>
       <legend>This app</legend>
       <label class="radio">
-        <input type="radio" bind:group={s.mode} value="standalone" />
-        <span><b>Connect to devices directly</b><br /><span class="dim">Talks to QLab and Eos itself. Can share them with other Cue View apps.</span></span>
+        <input type="radio" bind:group={s.mode} value="client" />
+        <span><b>Connect to a Cue View server</b> (default)<br /><span class="dim">Shows the server's devices and notes. Devices are only contacted by the server.</span></span>
       </label>
       <label class="radio">
-        <input type="radio" bind:group={s.mode} value="client" />
-        <span><b>Connect to a Cue View server</b><br /><span class="dim">Shows the server's devices and notes. Devices are only contacted by the server.</span></span>
+        <input type="radio" bind:group={s.mode} value="standalone" />
+        <span><b>Connect to devices directly</b><br /><span class="dim">Talks to QLab and Eos itself. Can share them with other Cue View apps.</span></span>
       </label>
     </fieldset>
 
