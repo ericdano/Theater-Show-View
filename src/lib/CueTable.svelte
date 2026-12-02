@@ -118,7 +118,7 @@
               disabled={!canEdit()}
               class:has={noted.has(c.id)}
               class:current={activeNoteCue === c.id}
-              title={!canEdit() ? (noted.has(c.id) ? 'Has a stagehand note' : '') : noted.has(c.id) ? 'Edit stagehand note' : 'Add a stagehand note starting at this cue'}
+              title={!canEdit() ? (noted.has(c.id) ? 'Has a Stage Crew note' : '') : noted.has(c.id) ? 'Edit Stage Crew note' : 'Add a Stage Crew note starting at this cue'}
               onclick={() => editNoteForCue(scope, c)}>{noted.has(c.id) ? '◆' : '◇'}</button>
           </td>
           <td class="num">

@@ -1,4 +1,4 @@
-// Window arrangement: sidebar and stagehand-notes panel. Saved on this device
+// Window arrangement: sidebar and Stage Crew notes panel. Saved on this device
 // (localStorage), so each computer or iPad keeps its own arrangement.
 
 export type Dock = 'right' | 'left' | 'bottom' | 'top';

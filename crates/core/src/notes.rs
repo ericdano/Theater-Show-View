@@ -1,4 +1,4 @@
-//! Stagehand notes bound to cues.
+//! Stage Crew notes bound to cues.
 //!
 //! A note is attached to one cue (by the cue's permanent id, so renumbering is
 //! harmless) in a *scope*: a QLab workspace or an Eos show. The note in effect

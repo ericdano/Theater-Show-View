@@ -40,7 +40,7 @@
   }
 
   async function remove() {
-    if (await confirmAction(`Remove ${displayName(device)} from Cue View? Its stagehand notes are kept.`, 'Remove')) {
+    if (await confirmAction(`Remove ${displayName(device)} from Cue View? Its Stage Crew notes are kept.`, 'Remove')) {
       settings = false;
       await removeDevice(id);
     }
@@ -74,8 +74,8 @@
       <button class="primary" onclick={() => setDeviceEnabled(device, true)}>Connect</button>
     {/if}
   {/if}
-  <button onclick={() => (app.stageMode = true)} title="Full-screen notes for stagehands">Stage view</button>
-  <button class:on={layout.notesVisible} title="Show or hide stagehand notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
+  <button onclick={() => (app.stageMode = true)} title="Full-screen notes for the stage crew">Stage view</button>
+  <button class:on={layout.notesVisible} title="Show or hide Stage Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
   {#if canEdit()}<button class="icon" title="Device settings" onclick={openSettings}>⚙</button>{/if}
 </header>
 

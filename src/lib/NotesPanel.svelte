@@ -28,10 +28,16 @@
 
 <aside class="notes" class:wide>
   <header>
-    <strong>Stagehand notes</strong>
+    <strong>Stage Crew notes</strong>
     <span class="grow"></span>
     {#if scope && standbyCue && canEdit()}
       <button title="Add a note starting at the standby cue" onclick={() => editNoteForCue(scope, standbyCue)}>＋ At standby cue</button>
+    {/if}
+    {#if scope}
+      <span class="file">
+        {#if canEdit()}<button onclick={() => importNotes(scope)} title="Load this show's Stage Crew notes from a .cuenotes file">Load notes…</button>{/if}
+        <button onclick={() => exportNotes(scope)} disabled={notes.length === 0} title={notes.length === 0 ? 'No notes to save yet' : "Save this show's Stage Crew notes to a .cuenotes file"}>Save notes…</button>
+      </span>
     {/if}
     <span class="docks" role="group" aria-label="Panel position">
       {#each docks as o (o.d)}
@@ -76,13 +82,7 @@
     label="Resize current note and all notes"
   />
   <div class="all">
-    <h4>
-      <span>All notes · {scope.name}</span>
-      <span class="file">
-        {#if canEdit()}<button onclick={() => importNotes(scope)} title="Load notes for this show from a .cuenotes file">Load…</button>{/if}
-        <button onclick={() => exportNotes(scope)} disabled={notes.length === 0} title="Save this show's notes to a .cuenotes file">Save…</button>
-      </span>
-    </h4>
+    <h4>All notes · {scope.name}</h4>
     <ul>
       {#each notes as n (n.id)}
         <li class:on={n.id === current?.id}>
@@ -117,7 +117,7 @@
   .docks button { padding: 2px 5px; color: var(--dim); font-size: 14px; }
   .docks button.on { color: var(--accent); }
   /* Above/below the cues: current note and the list side by side. */
-  header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; gap: 8px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 10px 12px; gap: 8px; }
   header button { font-size: 13px; }
   .pad { padding: 8px 12px; }
   section { margin: 0 10px 10px; padding: 12px; border-radius: 10px; background: #111; }
@@ -129,7 +129,7 @@
   .next { opacity: 0.8; }
   h4 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .file { display: flex; gap: 4px; }
-  .file button { font-size: 11px; padding: 2px 8px; text-transform: none; letter-spacing: 0; }
+  .file button { font-size: 12px; padding: 3px 8px; }
   h4 { margin: 10px 12px 4px; color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
   ul { list-style: none; margin: 0; padding: 0 6px 20px; }
   li { display: flex; align-items: center; border-radius: 8px; }

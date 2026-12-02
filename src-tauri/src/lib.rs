@@ -236,7 +236,7 @@ async fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) ->
     Ok(state.status().await)
 }
 
-/// A show's stagehand notes on disk (`*.cuenotes`, JSON).
+/// A show's Stage Crew notes on disk (`*.cuenotes`, JSON).
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NotesFile {

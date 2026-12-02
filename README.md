@@ -10,10 +10,10 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (port 53000) and Eos (port 3037). Link-local 169.254.x.x networks are included.
-- **Stagehand notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
+- **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
 - **Arrangeable window, remembered on each device:**
   - the device list collapses to a slim strip (« or ⌘B), and its width can be dragged;
-  - the stagehand-notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it). Its size is a share of the window, so it grows and shrinks with the window;
+  - the Stage Crew notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it). Its size is a share of the window, so it grows and shrinks with the window;
   - inside the notes panel, a second divider sets how much room goes to the current note versus the list of all notes;
   - ⇧⌘N shows or hides the notes.
 
@@ -56,7 +56,7 @@ Two ways to run a server:
 
 Traffic is not encrypted, so use it on show networks you control.
 
-## Stagehand notes
+## Stage Crew notes
 
 Click ◇ next to any cue to attach a note to it. A note stays on screen from its cue until the next note's cue:
 
@@ -70,6 +70,12 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 - A note with no text clears the screen from its cue on.
 - Tap a note in the list to show it now, as a manual override.
 - In QLab, a zero-length cue such as a Memo never registers as running. Cue View counts it as fired when the playhead steps from it to the next cue.
+
+### Saving and loading notes
+
+Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes are saved per show (QLab workspace or Eos show file) to a `.cuenotes` file, which you can keep with the show files or copy to another Cue View server.
+
+When loading, choose **Replace** to swap out the show's current notes, or **Add** to merge them in. Loaded notes are matched to cues by cue ID first and by cue number second, so a file still works with a copy of the workspace. Cue View reports any notes it couldn't match. Loading needs edit access; saving needs only view access.
 
 ## QLab access
 

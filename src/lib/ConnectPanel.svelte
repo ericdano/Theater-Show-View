@@ -29,7 +29,7 @@
   <form onsubmit={connect}>
     <h2>Connect to a Cue View server</h2>
     <p class="dim">
-      The server talks to QLab and the consoles; this device shows its cues and stagehand notes.
+      The server talks to QLab and the consoles; this device shows its cues and Stage Crew notes.
       Ask your stage manager or programmer for the server's address and passcode.
     </p>
 

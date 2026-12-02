@@ -244,10 +244,10 @@ export const confirmAction = (text: string, okLabel = 'OK') =>
 
 const NOTES_FILTER = [{ name: 'Cue View notes', extensions: ['cuenotes'] }];
 
-/** Save a show's stagehand notes to a .cuenotes file. */
+/** Save a show's Stage Crew notes to a .cuenotes file. */
 export async function exportNotes(scope: Scope) {
   const path = await save({
-    title: 'Save stagehand notes',
+    title: 'Save Stage Crew notes',
     defaultPath: `${scope.name || 'Show'} notes.cuenotes`,
     filters: NOTES_FILTER,
   });
@@ -260,16 +260,16 @@ export async function exportNotes(scope: Scope) {
   }
 }
 
-/** Load stagehand notes from a .cuenotes file into a show. */
+/** Load Stage Crew notes from a .cuenotes file into a show. */
 export async function importNotes(scope: Scope) {
-  const path = await open({ title: 'Load stagehand notes', filters: NOTES_FILTER, multiple: false, directory: false });
+  const path = await open({ title: 'Load Stage Crew notes', filters: NOTES_FILTER, multiple: false, directory: false });
   if (!path || Array.isArray(path)) return;
   const existing = app.notes.filter((n) => n.scope === scope.id).length;
   let replace = false;
   if (existing > 0) {
     replace = await ask(
       `“${scope.name}” already has ${existing} note${existing === 1 ? '' : 's'}. Replace them with the file's notes, or add the file's notes to them?`,
-      { title: 'Load stagehand notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
+      { title: 'Load Stage Crew notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
     );
   }
   try {
