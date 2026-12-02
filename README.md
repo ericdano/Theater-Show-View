@@ -60,4 +60,6 @@ Set `RUST_LOG=cueview_lib=trace` to log every OSC message sent and received.
 
 ## License
 
-GPL. See `LICENSE` and `LICENSE-upstream-GPLv2` (the original project's license).
+Cue View 2 is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
+
+The original Electron code in `legacy/` remains under its upstream license (`LICENSE-upstream-GPLv2`).
