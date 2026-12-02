@@ -1,0 +1,403 @@
+//! Stagehand notes bound to cues.
+//!
+//! A note is attached to one cue (by the cue's permanent id, so renumbering is
+//! harmless) in a *scope*: a QLab workspace or an Eos show. The note in effect
+//! is decided like this:
+//!
+//! * **GO notes** (default): when any cue fires, the note in effect becomes the
+//!   latest GO note at or before that cue in its cue list. Running forward this
+//!   means "note from cue 3 stays up until cue 9 (the next note) fires"; it also
+//!   stays correct when the operator jumps back in rehearsal.
+//! * **Standby notes**: take effect as soon as their cue is on standby.
+//! * When Cue View connects mid-show and nothing has fired yet, the note is
+//!   inferred from the playhead (marked `inferred`).
+//! * The next note after the playhead is offered as a preview.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::Emit;
+use crate::device::{CueEvent, CueIndex};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trigger {
+    #[default]
+    Go,
+    Standby,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    #[serde(default)]
+    pub id: String,
+    pub scope: String,
+    /// Workspace / show name, for display when the device is offline.
+    #[serde(default)]
+    pub scope_name: String,
+    pub cue_id: String,
+    #[serde(default)]
+    pub cue_number: String,
+    #[serde(default)]
+    pub cue_name: String,
+    #[serde(default)]
+    pub trigger: Trigger,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveNote {
+    pub note_id: Option<String>,
+    /// The cue whose GO/standby put this note up.
+    pub cue_id: Option<String>,
+    /// True when worked out from the playhead rather than an observed GO.
+    pub inferred: bool,
+    /// True when chosen by hand in the UI.
+    pub manual: bool,
+    pub next_note_id: Option<String>,
+}
+
+#[derive(Default)]
+struct Inner {
+    notes: Vec<Note>,
+    active: HashMap<String, ActiveNote>,
+}
+
+pub struct Notes {
+    inner: Mutex<Inner>,
+    path: Option<PathBuf>,
+}
+
+impl Notes {
+    pub fn new(path: Option<PathBuf>) -> Arc<Self> {
+        let notes = path.as_ref().and_then(|p| crate::store::load_json(p)).unwrap_or_default();
+        Arc::new(Self { inner: Mutex::new(Inner { notes, active: HashMap::new() }), path })
+    }
+
+    fn save(&self, inner: &Inner) {
+        if let Some(p) = &self.path
+            && let Err(e) = crate::store::save_json(p, &inner.notes) {
+                log::error!("could not save notes: {e}");
+            }
+    }
+
+    pub fn state(&self) -> serde_json::Value {
+        let inner = self.inner.lock().unwrap();
+        json!({ "notes": inner.notes, "active": inner.active })
+    }
+
+    fn emit_notes(&self, inner: &Inner, emit: &Arc<dyn Emit>) {
+        emit.emit("notes-changed", json!({ "notes": inner.notes }));
+    }
+
+    fn emit_active(&self, inner: &Inner, emit: &Arc<dyn Emit>) {
+        emit.emit("notes-active", json!({ "active": inner.active }));
+    }
+
+    pub fn upsert(&self, mut note: Note, emit: &Arc<dyn Emit>) -> Note {
+        let mut inner = self.inner.lock().unwrap();
+        if note.id.is_empty() {
+            note.id = uuid::Uuid::new_v4().to_string();
+        }
+        note.updated_at = now_secs();
+        match inner.notes.iter_mut().find(|n| n.id == note.id) {
+            Some(n) => *n = note.clone(),
+            None => inner.notes.push(note.clone()),
+        }
+        self.save(&inner);
+        self.emit_notes(&inner, emit);
+        note
+    }
+
+    pub fn delete(&self, id: &str, emit: &Arc<dyn Emit>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.notes.retain(|n| n.id != id);
+        for a in inner.active.values_mut() {
+            if a.note_id.as_deref() == Some(id) {
+                a.note_id = None;
+            }
+            if a.next_note_id.as_deref() == Some(id) {
+                a.next_note_id = None;
+            }
+        }
+        self.save(&inner);
+        self.emit_notes(&inner, emit);
+        self.emit_active(&inner, emit);
+    }
+
+    /// Put a note up by hand (or clear with `None`) until the next cue changes it.
+    pub fn activate(&self, scope: &str, note_id: Option<String>, emit: &Arc<dyn Emit>) {
+        let mut inner = self.inner.lock().unwrap();
+        let cue_id = note_id.as_ref().and_then(|id| inner.notes.iter().find(|n| &n.id == id)).map(|n| n.cue_id.clone());
+        let a = inner.active.entry(scope.to_string()).or_default();
+        a.note_id = note_id;
+        a.cue_id = cue_id;
+        a.inferred = false;
+        a.manual = true;
+        self.emit_active(&inner, emit);
+    }
+
+    pub fn on_cue_events(&self, events: &[CueEvent], index: &dyn CueIndex, emit: &Arc<dyn Emit>) {
+        let mut inner = self.inner.lock().unwrap();
+        let before = inner.active.clone();
+        for e in events {
+            match e {
+                CueEvent::Fired { scope, cue_id } => {
+                    if let Some(note) = resolve_go(&inner.notes, scope, cue_id, index) {
+                        let a = inner.active.entry(scope.clone()).or_default();
+                        a.note_id = note;
+                        a.cue_id = Some(cue_id.clone());
+                        a.inferred = false;
+                        a.manual = false;
+                    }
+                }
+                CueEvent::Standby { scope, cue_id: Some(cue_id) } => {
+                    let hit = inner
+                        .notes
+                        .iter()
+                        .find(|n| n.scope == *scope && n.trigger == Trigger::Standby && n.cue_id == *cue_id)
+                        .map(|n| n.id.clone());
+                    if let Some(id) = hit {
+                        let a = inner.active.entry(scope.clone()).or_default();
+                        a.note_id = Some(id);
+                        a.cue_id = Some(cue_id.clone());
+                        a.inferred = false;
+                        a.manual = false;
+                    }
+                }
+                CueEvent::Standby { .. } => {}
+            }
+            let scope = match e {
+                CueEvent::Fired { scope, .. } | CueEvent::Standby { scope, .. } => scope,
+            };
+            update_derived(&mut inner, scope, index);
+        }
+        if inner.active != before {
+            self.emit_active(&inner, emit);
+        }
+    }
+
+    /// Called when a device's cue structure changes: refresh cue numbers/names
+    /// shown on notes, the next-note preview, and mid-show inference.
+    pub fn refresh_from(&self, index: &dyn CueIndex, emit: &Arc<dyn Emit>) {
+        let mut inner = self.inner.lock().unwrap();
+        let mut changed = false;
+        for n in &mut inner.notes {
+            if let Some((num, name)) = index.describe(&n.scope, &n.cue_id)
+                && (n.cue_number != num || n.cue_name != name) {
+                    n.cue_number = num;
+                    n.cue_name = name;
+                    changed = true;
+                }
+        }
+        if changed {
+            self.save(&inner);
+            self.emit_notes(&inner, emit);
+        }
+        let before = inner.active.clone();
+        let scopes: Vec<String> = {
+            let mut s: Vec<String> = inner.notes.iter().map(|n| n.scope.clone()).collect();
+            s.sort();
+            s.dedup();
+            s
+        };
+        for scope in scopes {
+            update_derived(&mut inner, &scope, index);
+        }
+        if inner.active != before {
+            self.emit_active(&inner, emit);
+        }
+    }
+}
+
+/// Which GO note is in effect after `cue_id` fires. `None` = no change
+/// (the cue is not in a list that has notes); `Some(None)` = no note.
+fn resolve_go(notes: &[Note], scope: &str, cue_id: &str, index: &dyn CueIndex) -> Option<Option<String>> {
+    let go = || notes.iter().filter(|n| n.scope == scope && n.trigger == Trigger::Go);
+    if let Some(n) = go().find(|n| n.cue_id == cue_id) {
+        return Some(Some(n.id.clone()));
+    }
+    let (list, pos) = index.locate(scope, cue_id)?;
+    let mut in_list = go().filter_map(|n| index.locate(scope, &n.cue_id).filter(|(l, _)| *l == list).map(|(_, p)| (p, n)));
+    let mut any = false;
+    let mut best: Option<(usize, &Note)> = None;
+    for (p, n) in in_list.by_ref() {
+        any = true;
+        if p <= pos && best.is_none_or(|(bp, _)| p >= bp) {
+            best = Some((p, n));
+        }
+    }
+    if !any {
+        return None;
+    }
+    Some(best.map(|(_, n)| n.id.clone()))
+}
+
+/// Recompute next-note preview and, if nothing has fired yet, infer the current note.
+fn update_derived(inner: &mut Inner, scope: &str, index: &dyn CueIndex) {
+    let standby = index.standby(scope);
+    let mut positions: Vec<(String, usize)> = standby.iter().filter_map(|c| index.locate(scope, c)).collect();
+    positions.sort();
+
+    let located: Vec<(&Note, String, usize)> = inner
+        .notes
+        .iter()
+        .filter(|n| n.scope == scope)
+        .filter_map(|n| index.locate(scope, &n.cue_id).map(|(l, p)| (n, l, p)))
+        .collect();
+
+    // Next note: first note at/after the standby cue in the same list.
+    let mut next: Option<(usize, String)> = None;
+    for (list, pos) in &positions {
+        for (n, l, p) in &located {
+            if l == list && p >= pos && next.as_ref().is_none_or(|(bp, _)| p < bp) {
+                next = Some((*p, n.id.clone()));
+            }
+        }
+    }
+
+    // Inference: latest GO note strictly before the standby cue.
+    let mut inferred: Option<(usize, String)> = None;
+    for (list, pos) in &positions {
+        for (n, l, p) in &located {
+            if n.trigger == Trigger::Go && l == list && p < pos && inferred.as_ref().is_none_or(|(bp, _)| p >= bp) {
+                inferred = Some((*p, n.id.clone()));
+            }
+        }
+    }
+
+    let had_note_entry = inner.active.contains_key(scope);
+    if !had_note_entry && positions.is_empty() {
+        return;
+    }
+    let a = inner.active.entry(scope.to_string()).or_default();
+    a.next_note_id = next.map(|(_, id)| id).filter(|id| a.note_id.as_ref() != Some(id));
+    let nothing_observed = a.cue_id.is_none() && !a.manual;
+    if nothing_observed {
+        a.note_id = inferred.map(|(_, id)| id);
+        a.inferred = a.note_id.is_some();
+    }
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One cue list: cues "1".."12" in order; standby is settable.
+    struct List {
+        standby: Option<String>,
+    }
+    impl CueIndex for List {
+        fn locate(&self, scope: &str, cue: &str) -> Option<(String, usize)> {
+            if scope != "W" {
+                return None;
+            }
+            // "cart" cues live outside the main list
+            if cue.starts_with("cart") {
+                return Some(("CART".into(), 0));
+            }
+            cue.parse::<usize>().ok().map(|n| ("L".into(), n))
+        }
+        fn standby(&self, _: &str) -> Vec<String> {
+            self.standby.iter().cloned().collect()
+        }
+        fn describe(&self, _: &str, cue: &str) -> Option<(String, String)> {
+            Some((cue.into(), format!("Cue {cue}")))
+        }
+    }
+
+    struct Null;
+    impl Emit for Null {
+        fn emit(&self, _: &str, _: serde_json::Value) {}
+    }
+
+    fn setup() -> (Arc<Notes>, Arc<dyn Emit>) {
+        let emit: Arc<dyn Emit> = Arc::new(Null);
+        let notes = Notes::new(None);
+        for (id, cue) in [("n3", "3"), ("n9", "9")] {
+            notes.upsert(
+                Note {
+                    id: id.into(),
+                    scope: "W".into(),
+                    scope_name: String::new(),
+                    cue_id: cue.into(),
+                    cue_number: String::new(),
+                    cue_name: String::new(),
+                    trigger: Trigger::Go,
+                    title: format!("note {cue}"),
+                    body: String::new(),
+                    updated_at: 0,
+                },
+                &emit,
+            );
+        }
+        (notes, emit)
+    }
+
+    fn fire(n: &Notes, e: &Arc<dyn Emit>, idx: &List, cue: &str) -> Option<String> {
+        n.on_cue_events(&[CueEvent::Fired { scope: "W".into(), cue_id: cue.into() }], idx, e);
+        n.inner.lock().unwrap().active.get("W").and_then(|a| a.note_id.clone())
+    }
+
+    #[test]
+    fn note_holds_until_next_note_cue() {
+        let (n, e) = setup();
+        let idx = List { standby: None };
+        assert_eq!(fire(&n, &e, &idx, "1"), None);
+        assert_eq!(fire(&n, &e, &idx, "3").as_deref(), Some("n3"));
+        for c in ["4", "5", "6", "7", "8"] {
+            assert_eq!(fire(&n, &e, &idx, c).as_deref(), Some("n3"), "after cue {c}");
+        }
+        assert_eq!(fire(&n, &e, &idx, "9").as_deref(), Some("n9"));
+        assert_eq!(fire(&n, &e, &idx, "12").as_deref(), Some("n9"));
+        // rehearsal jump back
+        assert_eq!(fire(&n, &e, &idx, "5").as_deref(), Some("n3"));
+        // a cart cue elsewhere does not disturb the note
+        assert_eq!(fire(&n, &e, &idx, "cart1").as_deref(), Some("n3"));
+    }
+
+    #[test]
+    fn infers_mid_show_and_previews_next() {
+        let (n, e) = setup();
+        let idx = List { standby: Some("6".into()) };
+        n.refresh_from(&idx, &e);
+        let a = n.inner.lock().unwrap().active.get("W").cloned().unwrap();
+        assert_eq!(a.note_id.as_deref(), Some("n3"));
+        assert!(a.inferred);
+        assert_eq!(a.next_note_id.as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn standby_note_shows_on_standby() {
+        let (n, e) = setup();
+        let mut note = n.inner.lock().unwrap().notes[1].clone();
+        note.trigger = Trigger::Standby;
+        n.upsert(note, &e);
+        let idx = List { standby: Some("9".into()) };
+        n.on_cue_events(&[CueEvent::Standby { scope: "W".into(), cue_id: Some("9".into()) }], &idx, &e);
+        assert_eq!(n.inner.lock().unwrap().active["W"].note_id.as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn renumbered_cue_updates_note_label() {
+        let (n, e) = setup();
+        n.refresh_from(&List { standby: None }, &e);
+        let notes = n.inner.lock().unwrap().notes.clone();
+        assert_eq!(notes[0].cue_name, "Cue 3");
+    }
+}

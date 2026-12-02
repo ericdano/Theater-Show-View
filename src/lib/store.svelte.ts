@@ -1,0 +1,177 @@
+// App state mirrored from the Rust backend. The backend pushes events; this
+// module applies them to reactive state that the components read.
+
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type { ActiveNote, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, Scope } from './types';
+
+export const app = $state({
+  devices: {} as Record<string, Device>,
+  notes: [] as Note[],
+  active: {} as Record<string, ActiveNote>,
+  found: [] as Found[],
+  scanning: false,
+  selectedId: null as string | null,
+  /** Per-device UI choice of workspace (QLab) and cue list. */
+  view: {} as Record<string, { workspace?: string; list?: string }>,
+  stageMode: false,
+  /** Note open in the editor (a fresh one has an empty id). */
+  editing: null as Note | null,
+  error: '' as string,
+});
+
+let started = false;
+
+export async function start() {
+  if (started) return;
+  started = true;
+  await Promise.all([
+    listen<{ id: string; status: Device['status'] }>('device-status', (e) => {
+      const d = app.devices[e.payload.id];
+      if (d) d.status = e.payload.status;
+    }),
+    listen<{ id: string; structure: Device['structure'] }>('device-structure', (e) => {
+      const d = app.devices[e.payload.id];
+      if (d) d.structure = e.payload.structure;
+    }),
+    listen<{ id: string; live: Device['live'] }>('device-live', (e) => {
+      const d = app.devices[e.payload.id];
+      if (d) d.live = e.payload.live;
+    }),
+    listen<{ id: string; defaultName: string }>('device-name', (e) => {
+      const d = app.devices[e.payload.id];
+      if (d) d.defaultName = e.payload.defaultName;
+    }),
+    listen<{ id: string }>('device-removed', (e) => {
+      delete app.devices[e.payload.id];
+      if (app.selectedId === e.payload.id) app.selectedId = Object.keys(app.devices)[0] ?? null;
+    }),
+    listen<{ found: Found[]; scanning: boolean }>('discovery', (e) => {
+      app.found = e.payload.found;
+      app.scanning = e.payload.scanning;
+    }),
+    listen<{ notes: Note[] }>('notes-changed', (e) => {
+      app.notes = e.payload.notes;
+    }),
+    listen<{ active: Record<string, ActiveNote> }>('notes-active', (e) => {
+      app.active = e.payload.active;
+    }),
+  ]);
+  const s = await invoke<{
+    devices: Device[];
+    notes: { notes: Note[]; active: Record<string, ActiveNote> };
+    discovery: { found: Found[]; scanning: boolean };
+  }>('get_state');
+  for (const d of s.devices) app.devices[d.config.id] = d;
+  app.notes = s.notes.notes;
+  app.active = s.notes.active;
+  app.found = s.discovery.found;
+  app.scanning = s.discovery.scanning;
+  app.selectedId = localStorage.getItem('selected') ?? s.devices[0]?.config.id ?? null;
+  if (app.selectedId && !app.devices[app.selectedId]) app.selectedId = s.devices[0]?.config.id ?? null;
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
+  try {
+    app.error = '';
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    app.error = String(e);
+    return undefined;
+  }
+}
+
+export function select(id: string) {
+  app.selectedId = id;
+  localStorage.setItem('selected', id);
+}
+
+export async function addDevice(kind: DeviceKind, host: string, port?: number, name?: string) {
+  const d = await call<Device>('add_device', { kind, host, port: port || null, name: name || null });
+  if (d) {
+    app.devices[d.config.id] = d;
+    select(d.config.id);
+  }
+}
+
+export const updateDevice = (config: DeviceConfig) => call('update_device', { config });
+export const removeDevice = (id: string) => call('remove_device', { id });
+export const reconnectDevice = (id: string) => call('reconnect_device', { id });
+export const setField = (id: string, key: string, value: string) =>
+  call('set_device_field', { id, key, value });
+export const rescan = () => call('rescan');
+
+export async function saveNote(note: Note) {
+  return call<Note>('save_note', { note });
+}
+export const deleteNote = (id: string) => call('delete_note', { id });
+export const activateNote = (scope: string, noteId: string | null) =>
+  call('activate_note', { scope, noteId });
+
+export function displayName(d: Device) {
+  return d.config.name || d.defaultName || d.config.host;
+}
+
+/** All cue scopes of a device: QLab workspaces, or the one Eos show. */
+export function scopesOf(d: Device | undefined): Scope[] {
+  const s = d?.structure;
+  if (!s) return [];
+  if (s.kind === 'qlab') return s.workspaces.map((w) => ({ id: w.id, name: w.name, lists: w.lists }));
+  return [{ id: s.scope, name: s.show || 'Eos', lists: s.lists }];
+}
+
+/** The scope currently shown for a device. */
+export function currentScope(d: Device | undefined): Scope | undefined {
+  if (!d) return undefined;
+  const scopes = scopesOf(d);
+  const want = app.view[d.config.id]?.workspace;
+  return scopes.find((s) => s.id === want) ?? scopes[0];
+}
+
+/** Cue ids that are on standby (playhead / pending) in a scope. */
+export function standbyIds(d: Device, scope: string): string[] {
+  const s = d.structure;
+  if (!s || !d.live) return [];
+  if (s.kind === 'qlab') {
+    const ws = (d.live as import('./types').QlabLive).workspaces?.[scope];
+    return ws ? (Object.values(ws.playheads).filter(Boolean) as string[]) : [];
+  }
+  const p = (d.live as import('./types').EosLive).pending;
+  return p ? [p] : [];
+}
+
+/** Notes for a scope, ordered as their cues appear in the cue lists. */
+export function notesFor(scope: Scope): Note[] {
+  const order = new Map<string, number>();
+  let i = 0;
+  for (const l of scope.lists) for (const c of l.cues) order.set(c.id, i++);
+  return app.notes
+    .filter((n) => n.scope === scope.id)
+    .sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9));
+}
+
+export function formatTime(secs: number | undefined | null): string {
+  if (secs == null || secs < 0 || Number.isNaN(secs)) return '';
+  const m = Math.floor(secs / 60);
+  const s = secs - m * 60;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+}
+
+/** Open the editor on the note for this cue, or a new note bound to it. */
+export function editNoteForCue(scope: Scope, cue: CueRow) {
+  const existing = app.notes.find((n) => n.scope === scope.id && n.cueId === cue.id);
+  app.editing = existing
+    ? { ...existing }
+    : {
+        id: '',
+        scope: scope.id,
+        scopeName: scope.name,
+        cueId: cue.id,
+        cueNumber: cue.number,
+        cueName: cue.name,
+        trigger: 'go',
+        title: '',
+        body: '',
+        updatedAt: 0,
+      };
+}

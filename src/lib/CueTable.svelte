@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { app, editNoteForCue, formatTime, standbyIds } from './store.svelte';
+  import type { CueList, CueRow, Device, EosLive, QlabLive, Scope } from './types';
+
+  let { device, scope, list }: { device: Device; scope: Scope; list: CueList } = $props();
+
+  const isQlab = $derived(device.config.kind === 'qlab');
+  const qlive = $derived(isQlab ? (device.live as QlabLive | null)?.workspaces?.[scope.id] : undefined);
+  const elive = $derived(!isQlab ? (device.live as EosLive | null) : undefined);
+  const standby = $derived(new Set(standbyIds(device, scope.id)));
+  const running = $derived(new Set(qlive?.running ?? []));
+  const paused = $derived(new Set(qlive?.paused ?? []));
+  const noted = $derived(new Set(app.notes.filter((n) => n.scope === scope.id).map((n) => n.cueId)));
+  const activeNoteCue = $derived.by(() => {
+    const id = app.active[scope.id]?.noteId;
+    return app.notes.find((n) => n.id === id)?.cueId;
+  });
+
+  let body: HTMLElement | undefined = $state();
+  let lastScrolled = '';
+
+  // Keep the standby cue in view as the show runs.
+  $effect(() => {
+    const target = [...standby].find((id) => list.cues.some((c) => c.id === id)) ?? '';
+    if (target && target !== lastScrolled && body) {
+      lastScrolled = target;
+      body.querySelector(`[data-id="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  });
+
+  function progress(c: CueRow): number | null {
+    if (isQlab) {
+      const el = qlive?.elapsed[c.id];
+      if (el == null || !c.duration) return null;
+      return Math.min(1, el / c.duration);
+    }
+    if (elive?.active?.id === c.id) return Math.min(1, elive.active.percent);
+    return null;
+  }
+
+  function remaining(c: CueRow): string {
+    const el = qlive?.elapsed[c.id];
+    if (el == null || !c.duration) return formatTime(c.duration);
+    return '-' + formatTime(Math.max(0, c.duration - el));
+  }
+
+  const colorMap: Record<string, string> = {
+    red: '#a8322b', orange: '#b8651a', yellow: '#b09a17', green: '#3c8a2e', blue: '#2a5fa8',
+    purple: '#6e3ba0', none: 'transparent',
+  };
+</script>
+
+<div class="wrap" bind:this={body}>
+  <table>
+    <thead>
+      <tr>
+        <th class="n"></th>
+        <th class="num">#</th>
+        <th>Name</th>
+        {#if isQlab}
+          <th class="t">Pre</th><th class="t">Action</th><th class="t">Post</th>
+        {:else}
+          <th class="t">Time</th><th class="t">Follow</th><th class="t">Hang</th><th class="f">Flags</th>
+        {/if}
+      </tr>
+    </thead>
+    <tbody>
+      {#each list.cues as c (c.id)}
+        {@const p = progress(c)}
+        <tr
+          data-id={c.id}
+          class:standby={standby.has(c.id)}
+          class:running={running.has(c.id) || (elive?.active?.id === c.id && (elive.active.percent ?? 0) < 1)}
+          class:active={elive?.active?.id === c.id}
+          class:paused={paused.has(c.id)}
+          class:disarmed={c.armed === false}
+          class:broken={c.broken}
+          class:group={c.isGroup}
+        >
+          <td class="n">
+            <button
+              class="note-btn"
+              class:has={noted.has(c.id)}
+              class:current={activeNoteCue === c.id}
+              title={noted.has(c.id) ? 'Edit stagehand note' : 'Add a stagehand note starting at this cue'}
+              onclick={() => editNoteForCue(scope, c)}>{noted.has(c.id) ? '◆' : '◇'}</button>
+          </td>
+          <td class="num">
+            {#if c.color && c.color !== 'none'}<span class="swatch" style:background={colorMap[c.color] ?? c.color}></span>{/if}
+            {c.number}
+          </td>
+          <td class="name" style:padding-left="{8 + c.depth * 18}px">
+            {c.name || (isQlab ? c.type : '')}
+            {#if c.notes}<div class="cue-notes">{c.notes}</div>{/if}
+            {#if p != null}<div class="bar"><div style:width="{p * 100}%"></div></div>{/if}
+          </td>
+          {#if isQlab}
+            <td class="t">{c.preWait ? formatTime(c.preWait) : ''}</td>
+            <td class="t">{remaining(c)}</td>
+            <td class="t">{c.postWait ? formatTime(c.postWait) : ''}{c.continueMode === 1 ? ' ↓' : c.continueMode === 2 ? ' ↘' : ''}</td>
+          {:else}
+            <td class="t">{formatTime(c.duration)}</td>
+            <td class="t">{c.follow != null && c.follow >= 0 ? formatTime(c.follow) : ''}</td>
+            <td class="t">{c.hang != null && c.hang >= 0 ? formatTime(c.hang) : ''}</td>
+            <td class="f">{[c.mark && 'M', c.block && 'B', c.assert && 'A', (c.parts ?? 0) > 1 && 'P'].filter(Boolean).join(' ')}</td>
+          {/if}
+        </tr>
+      {:else}
+        <tr><td colspan="7" class="dim empty">This list is empty.</td></tr>
+      {/each}
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .wrap { overflow: auto; flex: 1; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 15px; }
+  thead th { position: sticky; top: 0; background: var(--bg2); color: var(--dim); font-weight: 500; font-size: 12px; text-align: left; padding: 6px 8px; border-bottom: 1px solid #3a3a3e; z-index: 1; }
+  td { padding: 6px 8px; border-bottom: 1px solid #242427; vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .n { width: 34px; padding: 4px; text-align: center; }
+  .num { width: 80px; }
+  .t { width: 82px; text-align: right; font-variant-numeric: tabular-nums; }
+  .f { width: 70px; color: var(--dim); }
+  .name { position: relative; }
+  .cue-notes { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  tr.group td { font-weight: 600; }
+  tr.standby td { background: var(--playhead); }
+  tr.running td { background: var(--running); }
+  tr.paused td { background: #4a3d16; }
+  tr.disarmed td { opacity: 0.45; }
+  tr.broken .name { color: var(--bad); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.08); }
+  .bar div { height: 100%; background: var(--live); }
+  .note-btn { background: none; border: none; padding: 0 4px; color: #4a4a4f; font-size: 14px; }
+  tr:hover .note-btn { color: var(--dim); }
+  .note-btn.has { color: var(--warn); }
+  .note-btn.current { color: var(--accent); }
+  .empty { text-align: center; padding: 30px; }
+</style>

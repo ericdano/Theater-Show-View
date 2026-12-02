@@ -1,0 +1,140 @@
+// Shapes of the data the Rust backend sends (see src-tauri/src/*.rs).
+
+export type DeviceKind = 'qlab' | 'eos';
+
+export interface DeviceConfig {
+  id: string;
+  kind: DeviceKind;
+  name: string;
+  host: string;
+  port: number;
+  fields: Record<string, string>;
+}
+
+export interface DeviceStatus {
+  state: 'connecting' | 'live' | 'waiting';
+  detail: string;
+  attempt: number;
+  retryInMs: number;
+}
+
+export interface CueRow {
+  id: string;
+  number: string;
+  name: string;
+  type?: string;
+  color?: string;
+  armed?: boolean;
+  flagged?: boolean;
+  broken?: boolean;
+  depth: number;
+  preWait?: number;
+  postWait?: number;
+  duration?: number;
+  continueMode?: number;
+  notes?: string;
+  isGroup?: boolean;
+  // Eos
+  follow?: number;
+  hang?: number;
+  mark?: string;
+  block?: string;
+  assert?: string;
+  scene?: string;
+  parts?: number;
+}
+
+export interface CueList {
+  id: string;
+  name: string;
+  type?: string;
+  cues: CueRow[];
+}
+
+export interface QlabWorkspace {
+  id: string;
+  name: string;
+  version: string;
+  permission: 'connecting' | 'ok' | 'badpass' | 'denied';
+  hasPasscode: boolean;
+  loading: number;
+  lists: CueList[];
+}
+
+export interface QlabStructure {
+  kind: 'qlab';
+  version: string;
+  workspaces: QlabWorkspace[];
+}
+
+export interface EosStructure {
+  kind: 'eos';
+  version: string;
+  show: string;
+  scope: string;
+  lists: CueList[];
+}
+
+export type Structure = QlabStructure | EosStructure | null;
+
+export interface QlabWorkspaceLive {
+  playheads: Record<string, string | null>;
+  running: string[];
+  paused: string[];
+  elapsed: Record<string, number>;
+}
+
+export interface QlabLive {
+  workspaces: Record<string, QlabWorkspaceLive>;
+}
+
+export interface EosLive {
+  active: { id: string; percent: number } | null;
+  pending: string | null;
+}
+
+export interface Device {
+  config: DeviceConfig;
+  status: DeviceStatus;
+  defaultName: string;
+  structure: Structure;
+  live: QlabLive | EosLive | null;
+}
+
+export type Trigger = 'go' | 'standby';
+
+export interface Note {
+  id: string;
+  scope: string;
+  scopeName: string;
+  cueId: string;
+  cueNumber: string;
+  cueName: string;
+  trigger: Trigger;
+  title: string;
+  body: string;
+  updatedAt: number;
+}
+
+export interface ActiveNote {
+  noteId: string | null;
+  cueId: string | null;
+  inferred: boolean;
+  manual: boolean;
+  nextNoteId: string | null;
+}
+
+export interface Found {
+  kind: DeviceKind;
+  name: string;
+  host: string;
+  port: number;
+  via: 'bonjour' | 'scan';
+}
+
+/** A cue context the UI works in: one QLab workspace or one Eos show. */
+export interface Scope {
+  id: string;
+  name: string;
+  lists: CueList[];
+}
