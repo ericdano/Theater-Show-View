@@ -13,7 +13,8 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **Stagehand notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
 - **Arrangeable window, remembered on each device:**
   - the device list collapses to a slim strip (« or ⌘B), and its width can be dragged;
-  - the stagehand-notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it);
+  - the stagehand-notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it). Its size is a share of the window, so it grows and shrinks with the window;
+  - inside the notes panel, a second divider sets how much room goes to the current note versus the list of all notes;
   - ⇧⌘N shows or hides the notes.
 
 ## Cue View server

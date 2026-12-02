@@ -9,7 +9,7 @@
   import Settings from '$lib/Settings.svelte';
   import ConnectPanel from '$lib/ConnectPanel.svelte';
   import Splitter from '$lib/Splitter.svelte';
-  import { DEFAULT_LAYOUT, layout, saveLayout } from '$lib/layout.svelte';
+  import { DEFAULT_LAYOUT, DEFAULT_WIDE_FRACTION, layout, saveLayout } from '$lib/layout.svelte';
 
   let failed = $state('');
   // Narrow screens (phones): notes go below the cues whatever the saved dock.
@@ -17,7 +17,7 @@
 
   $effect(() => {
     // Remember the arrangement whenever it changes.
-    void [layout.sidebarCollapsed, layout.sidebarWidth, layout.notesVisible, layout.notesDock, layout.notesSize];
+    void [layout.sidebarCollapsed, layout.sidebarWidth, layout.notesVisible, layout.notesDock, layout.notesFraction, layout.notesInnerSplit];
     saveLayout();
   });
 
@@ -43,18 +43,20 @@
 </script>
 
 {#snippet notes()}
-  <div class="notes-pane" style={side ? `width:${layout.notesSize}px` : `height:${layout.notesSize}px`}>
+  <div class="notes-pane" style="flex-basis:{layout.notesFraction * 100}%">
     <NotesPanel device={device!} {dock} />
   </div>
 {/snippet}
 
 {#snippet notesSplit()}
   <Splitter
-    bind:value={layout.notesSize}
+    bind:value={layout.notesFraction}
+    fraction
     vertical={side}
     invert={!notesFirst}
-    min={side ? 220 : 140}
-    reset={side ? DEFAULT_LAYOUT.notesSize : 260}
+    min={0.15}
+    maxFraction={0.8}
+    reset={side ? DEFAULT_LAYOUT.notesFraction : DEFAULT_WIDE_FRACTION}
   />
 {/snippet}
 
@@ -109,7 +111,8 @@
   .side-pane > :global(nav) { flex: 1; }
   .work { flex: 1; min-width: 0; display: flex; }
   .work.column { flex-direction: column; }
-  .notes-pane { flex: none; display: flex; min-width: 0; min-height: 0; max-width: 75%; max-height: 75%; }
+  /* Sized as a share of the window, so it scales when the window is resized. */
+  .notes-pane { flex-grow: 0; flex-shrink: 0; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
   .center { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   .empty { margin: auto; text-align: center; }
   .fatal { padding: 40px; color: var(--bad); }

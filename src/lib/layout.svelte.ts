@@ -8,8 +8,10 @@ export interface Layout {
   sidebarWidth: number;
   notesVisible: boolean;
   notesDock: Dock;
-  /** Width (left/right) or height (top/bottom) of the notes panel, in px. */
-  notesSize: number;
+  /** Share of the window the notes panel takes: width (left/right) or height (top/bottom). */
+  notesFraction: number;
+  /** Inside the notes panel: share taken by "Now" (current + next) vs "All notes". */
+  notesInnerSplit: number;
 }
 
 export const DEFAULT_LAYOUT: Layout = {
@@ -17,14 +19,19 @@ export const DEFAULT_LAYOUT: Layout = {
   sidebarWidth: 260,
   notesVisible: true,
   notesDock: 'right',
-  notesSize: 340,
+  notesFraction: 0.3,
+  notesInnerSplit: 0.45,
 };
+
+/** Default notes share when docked above or below the cues. */
+export const DEFAULT_WIDE_FRACTION = 0.35;
 
 const KEY = 'cueview.layout';
 
 function load(): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    delete saved.notesSize; // older versions stored pixels
     return { ...DEFAULT_LAYOUT, ...saved };
   } catch {
     return { ...DEFAULT_LAYOUT };
@@ -42,7 +49,7 @@ export function dockNotes(dock: Dock) {
   // Switching between side and top/bottom: start from a size that suits it.
   const wasSide = layout.notesDock === 'left' || layout.notesDock === 'right';
   const isSide = dock === 'left' || dock === 'right';
-  if (wasSide !== isSide) layout.notesSize = isSide ? DEFAULT_LAYOUT.notesSize : 260;
+  if (wasSide !== isSide) layout.notesFraction = isSide ? DEFAULT_LAYOUT.notesFraction : DEFAULT_WIDE_FRACTION;
   layout.notesDock = dock;
   layout.notesVisible = true;
 }

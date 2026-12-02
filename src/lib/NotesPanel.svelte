@@ -1,7 +1,8 @@
 <script lang="ts">
   import { activateNote, app, canEdit, currentScope, editNoteForCue, exportNotes, importNotes, notesFor, standbyIds } from './store.svelte';
   import type { Device } from './types';
-  import { dockNotes, layout, type Dock } from './layout.svelte';
+  import { DEFAULT_LAYOUT, dockNotes, layout, type Dock } from './layout.svelte';
+  import Splitter from './Splitter.svelte';
 
   let { device, dock = 'right' }: { device: Device; dock?: Dock } = $props();
   const wide = $derived(dock === 'top' || dock === 'bottom');
@@ -44,7 +45,7 @@
     <p class="dim pad">Notes appear once cues have loaded.</p>
   {:else}
   <div class="cols">
-  <div class="now">
+  <div class="now" style="flex-basis:{layout.notesInnerSplit * 100}%">
     <section class="current">
       <div class="label">
         Now {#if active?.inferred}<span class="tag" title="Worked out from the playhead; no GO seen yet">from playhead</span>{/if}
@@ -65,6 +66,15 @@
       </section>
     {/if}
   </div>
+  <Splitter
+    bind:value={layout.notesInnerSplit}
+    fraction
+    vertical={wide}
+    min={0.15}
+    maxFraction={0.85}
+    reset={DEFAULT_LAYOUT.notesInnerSplit}
+    label="Resize current note and all notes"
+  />
   <div class="all">
     <h4>
       <span>All notes · {scope.name}</span>
@@ -95,15 +105,18 @@
 </aside>
 
 <style>
-  aside { background: var(--bg2); overflow-y: auto; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+  aside { background: var(--bg2); overflow: hidden; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+  /* "Now" and "All notes" share the panel; the divider between them moves the split.
+     Stacked when docked at a side, side by side when docked above or below. */
+  .cols { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+  aside.wide .cols { flex-direction: row; }
+  .now { flex-grow: 0; flex-shrink: 0; overflow-y: auto; min-height: 0; min-width: 0; padding-top: 2px; }
+  .all { flex: 1 1 0; overflow-y: auto; min-height: 0; min-width: 0; }
   .grow { flex: 1; }
   .docks { display: flex; gap: 0; }
   .docks button { padding: 2px 5px; color: var(--dim); font-size: 14px; }
   .docks button.on { color: var(--accent); }
   /* Above/below the cues: current note and the list side by side. */
-  aside.wide { overflow: hidden; }
-  aside.wide .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(240px, 1fr); }
-  aside.wide .now, aside.wide .all { overflow-y: auto; min-height: 0; }
   header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; gap: 8px; }
   header button { font-size: 13px; }
   .pad { padding: 8px 12px; }
