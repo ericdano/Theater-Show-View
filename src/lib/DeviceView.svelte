@@ -3,7 +3,9 @@
   import CueTable from './CueTable.svelte';
   import type { Device } from './types';
 
-  let { device, sidebar = $bindable(), notesOpen = $bindable() }: { device: Device; sidebar: boolean; notesOpen: boolean } = $props();
+  import { layout } from './layout.svelte';
+
+  let { device }: { device: Device } = $props();
 
   let settings = $state(false);
   let name = $state('');
@@ -55,7 +57,7 @@
 </script>
 
 <header>
-  <button class="icon" title="Toggle sidebar (⌘B)" onclick={() => (sidebar = !sidebar)}>☰</button>
+  <button class="icon" title="Collapse or expand the device list (⌘B)" onclick={() => (layout.sidebarCollapsed = !layout.sidebarCollapsed)}>☰</button>
   <div class="title">
     <h1>{displayName(device)}</h1>
     <span class="dim">
@@ -73,7 +75,7 @@
     {/if}
   {/if}
   <button onclick={() => (app.stageMode = true)} title="Full-screen notes for stagehands">Stage view</button>
-  <button class:on={notesOpen} onclick={() => (notesOpen = !notesOpen)}>Notes</button>
+  <button class:on={layout.notesVisible} title="Show or hide stagehand notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
   {#if canEdit()}<button class="icon" title="Device settings" onclick={openSettings}>⚙</button>{/if}
 </header>
 

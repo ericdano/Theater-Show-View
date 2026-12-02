@@ -8,15 +8,27 @@
   import NoteEditor from '$lib/NoteEditor.svelte';
   import Settings from '$lib/Settings.svelte';
   import ConnectPanel from '$lib/ConnectPanel.svelte';
+  import Splitter from '$lib/Splitter.svelte';
+  import { DEFAULT_LAYOUT, layout, saveLayout } from '$lib/layout.svelte';
 
-  let sidebar = $state(true);
-  let notesOpen = $state(true);
   let failed = $state('');
+  // Narrow screens (phones): notes go below the cues whatever the saved dock.
+  let narrow = $state(false);
+
+  $effect(() => {
+    // Remember the arrangement whenever it changes.
+    void [layout.sidebarCollapsed, layout.sidebarWidth, layout.notesVisible, layout.notesDock, layout.notesSize];
+    saveLayout();
+  });
 
   onMount(() => {
     start().catch((e) => (failed = String(e)));
+    const mq = window.matchMedia('(max-width: 700px)');
+    narrow = mq.matches;
+    mq.addEventListener('change', (e) => (narrow = e.matches));
     const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'b') { sidebar = !sidebar; e.preventDefault(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'b') { layout.sidebarCollapsed = !layout.sidebarCollapsed; e.preventDefault(); }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') { layout.notesVisible = !layout.notesVisible; e.preventDefault(); }
       if (e.key === 'Escape' && app.stageMode) app.stageMode = false;
     };
     window.addEventListener('keydown', key);
@@ -24,20 +36,47 @@
   });
 
   const device = $derived(app.selectedId ? app.devices[app.selectedId] : undefined);
+  const dock = $derived(narrow ? 'bottom' : layout.notesDock);
+  const side = $derived(dock === 'left' || dock === 'right');
+  const notesFirst = $derived(dock === 'left' || dock === 'top');
+  const showNotes = $derived(!!device && layout.notesVisible);
 </script>
+
+{#snippet notes()}
+  <div class="notes-pane" style={side ? `width:${layout.notesSize}px` : `height:${layout.notesSize}px`}>
+    <NotesPanel device={device!} {dock} />
+  </div>
+{/snippet}
+
+{#snippet notesSplit()}
+  <Splitter
+    bind:value={layout.notesSize}
+    vertical={side}
+    invert={!notesFirst}
+    min={side ? 220 : 140}
+    reset={side ? DEFAULT_LAYOUT.notesSize : 260}
+  />
+{/snippet}
 
 {#if failed}
   <div class="fatal">Cue View could not start: {failed}</div>
 {:else if app.stageMode && device}
   <StageView {device} />
 {:else}
-  <main class:no-sidebar={!sidebar} class:no-notes={!notesOpen || !device}>
-    {#if sidebar}<Sidebar />{/if}
+  <main>
+    {#if layout.sidebarCollapsed}
+      <Sidebar collapsed />
+    {:else}
+      <div class="side-pane" style="width:{layout.sidebarWidth}px"><Sidebar /></div>
+      <Splitter bind:value={layout.sidebarWidth} min={180} maxFraction={0.4} reset={DEFAULT_LAYOUT.sidebarWidth} />
+    {/if}
+    <div class="work" class:column={!side}>
+    {#if showNotes && notesFirst}{@render notes()}{@render notesSplit()}{/if}
     <section class="center">
       {#if app.status?.settings.mode === 'client' && (!app.status.settings.serverAddress || (!device && app.status.remote?.state !== 'live'))}
         <ConnectPanel />
       {:else if device}
-        <DeviceView {device} bind:sidebar bind:notesOpen />
+        <DeviceView {device} />
       {:else}
         <div class="empty">
           {#if app.status?.settings.mode === 'client'}
@@ -50,7 +89,8 @@
         </div>
       {/if}
     </section>
-    {#if device && notesOpen}<NotesPanel {device} />{/if}
+    {#if showNotes && !notesFirst}{@render notesSplit()}{@render notes()}{/if}
+    </div>
   </main>
 {/if}
 {#if app.settingsOpen && app.status}
@@ -64,23 +104,17 @@
 {/if}
 
 <style>
-  main {
-    display: grid; height: 100vh;
-    grid-template-columns: 260px minmax(0, 1fr) 340px;
-  }
-  main.no-sidebar { grid-template-columns: minmax(0, 1fr) 340px; }
-  main.no-notes { grid-template-columns: 260px minmax(0, 1fr); }
-  main.no-sidebar.no-notes { grid-template-columns: minmax(0, 1fr); }
-  .center { min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+  main { display: flex; height: 100vh; }
+  .side-pane { flex: none; display: flex; min-width: 0; }
+  .side-pane > :global(nav) { flex: 1; }
+  .work { flex: 1; min-width: 0; display: flex; }
+  .work.column { flex-direction: column; }
+  .notes-pane { flex: none; display: flex; min-width: 0; min-height: 0; max-width: 75%; max-height: 75%; }
+  .center { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   .empty { margin: auto; text-align: center; }
   .fatal { padding: 40px; color: var(--bad); }
   .toast {
     position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
     background: #5a2420; border-color: var(--bad); max-width: 80vw;
-  }
-  @media (max-width: 900px) {
-    main, main.no-notes { grid-template-columns: 220px minmax(0, 1fr); }
-    main.no-sidebar, main.no-sidebar.no-notes { grid-template-columns: minmax(0, 1fr); }
-    main > :global(.notes) { display: none; }
   }
 </style>

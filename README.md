@@ -11,6 +11,10 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (port 53000) and Eos (port 3037). Link-local 169.254.x.x networks are included.
 - **Stagehand notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
+- **Arrangeable window, remembered on each device:**
+  - the device list collapses to a slim strip (« or ⌘B), and its width can be dragged;
+  - the stagehand-notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it);
+  - ⇧⌘N shows or hides the notes.
 
 ## Cue View server
 

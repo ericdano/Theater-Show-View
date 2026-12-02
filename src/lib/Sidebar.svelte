@@ -1,6 +1,9 @@
 <script lang="ts">
   import { addDevice, app, canEdit, displayName, rescan, select } from './store.svelte';
   import type { DeviceKind } from './types';
+  import { layout } from './layout.svelte';
+
+  let { collapsed = false }: { collapsed?: boolean } = $props();
 
   let adding = $state(false);
   let kind = $state<DeviceKind>('qlab');
@@ -35,10 +38,30 @@
   }
 </script>
 
+{#if collapsed}
+<nav class="rail" aria-label="Devices">
+  <button class="icon" title="Show the device list (⌘B)" onclick={() => (layout.sidebarCollapsed = false)}>»</button>
+  {#if app.status?.settings.mode === 'client'}
+    {@const r = app.status.remote}
+    <span class="dot {r?.state === 'live' ? 'live' : r?.state === 'connecting' ? 'connecting' : 'waiting'} srv"
+      title={r?.state === 'live' ? `Server: ${r.server || r.address}` : 'Not connected to the server'}></span>
+  {/if}
+  <div class="rail-list">
+    {#each devices as d (d.config.id)}
+      <button class="rail-dev" class:on={app.selectedId === d.config.id} title="{displayName(d)} · {statusText(d.status)}" onclick={() => select(d.config.id)}>
+        <span class="dot {d.status.state}"></span>
+        <span class="abbr">{displayName(d).slice(0, 2)}</span>
+      </button>
+    {/each}
+  </div>
+  <button class="icon" title="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
+</nav>
+{:else}
 <nav>
   <header>
     <strong>Cue View</strong>
     <span>
+      <button class="icon" title="Collapse the device list (⌘B)" onclick={() => (layout.sidebarCollapsed = true)}>«</button>
       {#if canEdit()}<button class="icon" title="Add a device by address" onclick={() => (adding = !adding)}>＋</button>{/if}
       <button class="icon" title="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
     </span>
@@ -123,9 +146,16 @@
   </ul>
   {/if}
 </nav>
+{/if}
 
 <style>
-  nav { background: var(--bg2); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 20px; }
+  nav { background: var(--bg2); overflow-y: auto; padding-bottom: 20px; min-width: 0; }
+  .rail { width: 46px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; }
+  .rail-list { flex: 1; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; width: 100%; align-items: center; }
+  .rail-dev { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 38px; padding: 5px 0; background: none; border: none; border-radius: 8px; }
+  .rail-dev.on { background: #2e3440; }
+  .abbr { font-size: 10px; color: var(--dim); max-width: 34px; overflow: hidden; }
+  .srv { margin: 2px 0 4px; }
   header { display: flex; justify-content: space-between; align-items: center; padding: 12px 12px 8px; }
   h4 { display: flex; justify-content: space-between; align-items: center; margin: 18px 12px 4px; color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
   ul { list-style: none; margin: 0; padding: 0 6px; }

@@ -1,8 +1,16 @@
 <script lang="ts">
   import { activateNote, app, canEdit, currentScope, editNoteForCue, exportNotes, importNotes, notesFor, standbyIds } from './store.svelte';
   import type { Device } from './types';
+  import { dockNotes, layout, type Dock } from './layout.svelte';
 
-  let { device }: { device: Device } = $props();
+  let { device, dock = 'right' }: { device: Device; dock?: Dock } = $props();
+  const wide = $derived(dock === 'top' || dock === 'bottom');
+  const docks: { d: Dock; icon: string; label: string }[] = [
+    { d: 'left', icon: '◧', label: 'Dock on the left' },
+    { d: 'top', icon: '⬒', label: 'Dock above the cues' },
+    { d: 'bottom', icon: '⬓', label: 'Dock below the cues' },
+    { d: 'right', icon: '◨', label: 'Dock on the right' },
+  ];
 
   const scope = $derived(currentScope(device));
   const notes = $derived(scope ? notesFor(scope) : []);
@@ -17,17 +25,26 @@
   });
 </script>
 
-<aside class="notes">
+<aside class="notes" class:wide>
   <header>
     <strong>Stagehand notes</strong>
+    <span class="grow"></span>
     {#if scope && standbyCue && canEdit()}
       <button title="Add a note starting at the standby cue" onclick={() => editNoteForCue(scope, standbyCue)}>＋ At standby cue</button>
     {/if}
+    <span class="docks" role="group" aria-label="Panel position">
+      {#each docks as o (o.d)}
+        <button class="icon" class:on={layout.notesDock === o.d} title={o.label} onclick={() => dockNotes(o.d)}>{o.icon}</button>
+      {/each}
+      <button class="icon" title="Hide notes (⇧⌘N)" onclick={() => (layout.notesVisible = false)}>✕</button>
+    </span>
   </header>
 
   {#if !scope}
     <p class="dim pad">Notes appear once cues have loaded.</p>
   {:else}
+  <div class="cols">
+  <div class="now">
     <section class="current">
       <div class="label">
         Now {#if active?.inferred}<span class="tag" title="Worked out from the playhead; no GO seen yet">from playhead</span>{/if}
@@ -47,7 +64,8 @@
         <div>{next.title || next.body.split('\n')[0]}</div>
       </section>
     {/if}
-
+  </div>
+  <div class="all">
     <h4>
       <span>All notes · {scope.name}</span>
       <span class="file">
@@ -71,11 +89,21 @@
         </li>
       {/each}
     </ul>
+  </div>
+  </div>
   {/if}
 </aside>
 
 <style>
-  aside { background: var(--bg2); border-left: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; }
+  aside { background: var(--bg2); overflow-y: auto; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+  .grow { flex: 1; }
+  .docks { display: flex; gap: 0; }
+  .docks button { padding: 2px 5px; color: var(--dim); font-size: 14px; }
+  .docks button.on { color: var(--accent); }
+  /* Above/below the cues: current note and the list side by side. */
+  aside.wide { overflow: hidden; }
+  aside.wide .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(240px, 1fr); }
+  aside.wide .now, aside.wide .all { overflow-y: auto; min-height: 0; }
   header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; gap: 8px; }
   header button { font-size: 13px; }
   .pad { padding: 8px 12px; }
