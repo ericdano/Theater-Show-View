@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, canEdit, editNoteForCue, formatQlabTime, formatTime, standbyIds } from './store.svelte';
+  import { smoothElapsed } from './countdown.svelte';
   import type { CueList, CueRow, Device, EosLive, QlabLive, Scope } from './types';
 
   let { device, scope, list }: { device: Device; scope: Scope; list: CueList } = $props();
@@ -28,40 +29,7 @@
     }
   });
 
-  // Smooth countdown: QLab's elapsed time arrives roughly every 100 ms, so
-  // between readings we advance it on the local clock. Each new reading
-  // re-anchors it; extrapolation is capped so a stalled feed can't run ahead.
-  const MAX_EXTRAPOLATE = 0.4;
-  const anchors = new Map<string, { e: number; t: number }>();
-  let clock = $state(performance.now());
-
-  $effect(() => {
-    const el = qlive?.elapsed ?? {};
-    const t = performance.now();
-    for (const [id, e] of Object.entries(el)) {
-      const a = anchors.get(id);
-      if (!a || a.e !== e) anchors.set(id, { e, t });
-    }
-    for (const id of [...anchors.keys()]) if (!(id in el)) anchors.delete(id);
-  });
-
-  // Redraw every frame only while something is running.
-  $effect(() => {
-    if (running.size === 0) return;
-    let raf = requestAnimationFrame(function frame() {
-      clock = performance.now();
-      raf = requestAnimationFrame(frame);
-    });
-    return () => cancelAnimationFrame(raf);
-  });
-
-  function elapsedNow(id: string): number | undefined {
-    const e = qlive?.elapsed[id];
-    if (e == null) return undefined;
-    const a = anchors.get(id);
-    if (!a || paused.has(id) || !running.has(id)) return e;
-    return a.e + Math.min(Math.max(0, (clock - a.t) / 1000), MAX_EXTRAPOLATE);
-  }
+  const elapsedNow = smoothElapsed(() => qlive);
 
   function progress(c: CueRow): number | null {
     if (isQlab) {
