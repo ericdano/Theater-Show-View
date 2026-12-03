@@ -337,6 +337,18 @@ fn update_derived(inner: &mut Inner, scope: &str, index: &dyn CueIndex) {
         }
     }
 
+    // No standby cue (e.g. TheatreMix, which never reports one): the next note
+    // is the first one after the cue that fired last.
+    if positions.is_empty()
+        && let Some((list, pos)) = inner.active.get(scope).and_then(|a| a.cue_id.as_ref()).and_then(|c| index.locate(scope, c))
+    {
+        for (n, l, p) in &located {
+            if *l == list && *p > pos && next.as_ref().is_none_or(|(bp, _)| p < bp) {
+                next = Some((*p, n.id.clone()));
+            }
+        }
+    }
+
     let had_note_entry = inner.active.contains_key(scope);
     if !had_note_entry && positions.is_empty() {
         return;
@@ -439,6 +451,15 @@ mod tests {
         let a = n.inner.lock().unwrap().active.get("W").cloned().unwrap();
         assert_eq!(a.note_id.as_deref(), Some("n3"));
         assert!(a.inferred);
+        assert_eq!(a.next_note_id.as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn without_standby_next_note_follows_last_fired_cue() {
+        let (n, e) = setup();
+        let idx = List { standby: None };
+        assert_eq!(fire(&n, &e, &idx, "4").as_deref(), Some("n3"));
+        let a = n.inner.lock().unwrap().active["W"].clone();
         assert_eq!(a.next_note_id.as_deref(), Some("n9"));
     }
 

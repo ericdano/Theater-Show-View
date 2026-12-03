@@ -4,7 +4,8 @@
   the next note (flagged when crew must act before the GO).
 -->
 <script lang="ts">
-  import { app, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';
+  import { ago, app, CUE_COLOURS, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';
+  import type { TmixLive } from './types';
   import { smoothElapsed } from './countdown.svelte';
   import Splitter from './Splitter.svelte';
   import type { CueRow, Device, EosLive, QlabLive } from './types';
@@ -39,6 +40,16 @@
   const elive = $derived(!isQlab ? (device.live as EosLive | null) : undefined);
   const elapsedNow = smoothElapsed(() => qlive);
   const MAX_SHOWN = 3;
+
+  // TheatreMix: no running cues or standby, only the cue that fired last.
+  const isTmix = $derived(device.config.kind === 'theatremix');
+  const tmixCue = $derived(isTmix ? (device.live as TmixLive | null)?.current : null);
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!isTmix) return;
+    const t = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
 
   const runningCues = $derived.by(() => {
     const ids = new Set(
@@ -75,6 +86,17 @@
         {#if active?.manual}<span class="tag">picked by hand</span>{/if}
       </div>
 
+      {#if isTmix}
+        {#if tmixCue}
+          <div class="run tmix" style:border-left-color={CUE_COLOURS[tmixCue.colour] ?? 'transparent'}>
+            <span class="rn">{tmixCue.number}</span>
+            <span class="rname">{tmixCue.text}</span>
+            <span class="rtime">{ago(tmixCue.at, now)}</span>
+          </div>
+        {:else}
+          <div class="more">Waiting for a cue to fire.</div>
+        {/if}
+      {/if}
       {#each runningCues.slice(0, MAX_SHOWN) as c (c.id)}
         {@const t = timing(c)}
         <div class="run" class:paused={t.paused} class:group={c.isGroup}>
@@ -115,7 +137,7 @@
         {:else if standby}
           <p class="none">No more notes after this.</p>
         {:else}
-          <p class="none">Nothing on standby.</p>
+          <p class="none">{isTmix ? 'No more notes after this.' : 'Nothing on standby.'}</p>
         {/if}
       </div>
     </section>
@@ -136,6 +158,8 @@
   .run { position: relative; display: flex; align-items: baseline; gap: 2cqw; padding: 6px 12px 10px; background: #0f1f12; border-radius: 8px; font-size: clamp(14px, min(3.6cqw, 5cqh), 30px); overflow: hidden; flex-shrink: 0; }
   .run.group { background: #121512; opacity: 0.75; font-size: clamp(12px, min(2.6cqw, 4cqh), 22px); }
   .run.paused { background: #2a2410; }
+  .run.tmix { background: #111; border-left: 6px solid transparent; padding-bottom: 8px; }
+  .run.tmix .rtime { font-weight: 400; color: var(--dim); font-size: 0.7em; }
   .rn { color: var(--warn); min-width: 3ch; font-variant-numeric: tabular-nums; }
   .rname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rtime { font-variant-numeric: tabular-nums; font-weight: 600; color: #e8ffe4; }

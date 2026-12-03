@@ -4,7 +4,8 @@
   have a Stage Crew note.
 -->
 <script lang="ts">
-  import { app, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';
+  import { app, CUE_COLOURS, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';
+  import type { TmixLive } from './types';
   import { smoothElapsed } from './countdown.svelte';
   import type { CueRow, Device, EosLive, QlabLive } from './types';
 
@@ -31,6 +32,10 @@
     return formatTime(c.duration);
   }
 
+  // TheatreMix has no cue list: show the cues that fired, latest first.
+  const tmixHistory = $derived(device.config.kind === 'theatremix' ? ((device.live as TmixLive | null)?.history ?? []) : null);
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
   let body: HTMLElement | undefined = $state();
   let last = '';
   $effect(() => {
@@ -43,7 +48,19 @@
 </script>
 
 <div class="cues" bind:this={body}>
-  {#if !list}
+  {#if tmixHistory}
+    <div class="lname">Fired, latest first</div>
+    {#each tmixHistory as c, i (c.at + ':' + i)}
+      <div class="row" class:running={i === 0}>
+        <span class="mark" class:cur={currentNoteCue === c.number}>{noted.has(c.number) ? '◆' : ''}</span>
+        <span class="num" style:border-left="4px solid {CUE_COLOURS[c.colour] ?? 'transparent'}" style:padding-left="4px">{c.number}</span>
+        <span class="name">{c.text}</span>
+        <span class="t">{clock(c.at)}</span>
+      </div>
+    {:else}
+      <p class="dim pad">No cues have fired since Cue View connected.</p>
+    {/each}
+  {:else if !list}
     <p class="dim pad">No cues yet.</p>
   {:else}
     {#if scope && scope.lists.length > 1}<div class="lname">{list.name || 'Untitled list'}</div>{/if}

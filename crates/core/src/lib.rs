@@ -21,6 +21,7 @@ pub mod osc;
 pub mod qlab;
 pub mod server;
 pub mod store;
+pub mod tmix;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock};

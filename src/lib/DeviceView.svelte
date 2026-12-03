@@ -1,9 +1,10 @@
 <script lang="ts">
   import {
-    app, canEdit, confirmRemoveDevice, currentScope, deviceGroups, displayName, editDevice, networkHint, reconnectDevice, scopesOf,
+    app, canEdit, confirmRemoveDevice, kindLabel, currentScope, deviceGroups, displayName, editDevice, networkHint, reconnectDevice, scopesOf,
     setDeviceEnabled, setField, updateDevice,
   } from './store.svelte';
   import CueTable from './CueTable.svelte';
+  import TmixView from './TmixView.svelte';
   import type { Device } from './types';
 
   import { layout } from './layout.svelte';
@@ -65,7 +66,7 @@
     <h1>{displayName(device)}</h1>
     <span class="dim">
       {#if qlabWs?.access === 'view'}<span class="ro" title="Cue View only reads from QLab, so view access is all it needs. Changes are checked several times a second.">read-only</span>{/if}
-      {device.config.kind === 'qlab' ? 'QLab' : 'ETC Eos'}
+      {kindLabel(device.config.kind)}
       {device.structure?.version ? ` ${device.structure.version}` : ''} · {device.config.host}:{device.config.port}
     </span>
   </div>
@@ -117,7 +118,7 @@
   {#if hint}<div class="banner hint">{hint}</div>{/if}
 {/if}
 
-{#if scopes.length > 1}
+{#if scopes.length > 1 && device.config.kind !== 'theatremix'}
   <div class="tabs pad">
     {#each scopes as s (s.id)}
       <button class:on={s.id === scope?.id} onclick={() => pick('workspace', s.id)}>{s.name}</button>
@@ -134,7 +135,7 @@
   </form>
 {/if}
 
-{#if scope && scope.lists.length > 1}
+{#if scope && scope.lists.length > 1 && device.config.kind !== 'theatremix'}
   <div class="tabs pad">
     {#each scope.lists as l (l.id)}
       <button class:on={l.id === list?.id} onclick={() => pick('list', l.id)}>{l.name || 'Untitled list'}</button>
@@ -142,7 +143,9 @@
   </div>
 {/if}
 
-{#if scope && list}
+{#if device.config.kind === 'theatremix'}
+  <TmixView {device} />
+{:else if scope && list}
   <CueTable {device} {scope} {list} />
 {:else if device.status.state === 'live'}
   <div class="empty dim">

@@ -1,6 +1,6 @@
 // Shapes of the data the Rust backend sends (see src-tauri/src/*.rs).
 
-export type DeviceKind = 'qlab' | 'eos';
+export type DeviceKind = 'qlab' | 'eos' | 'theatremix';
 
 export interface DeviceConfig {
   id: string;
@@ -83,7 +83,16 @@ export interface EosStructure {
   lists: CueList[];
 }
 
-export type Structure = QlabStructure | EosStructure | null;
+/** TheatreMix reports no cue list: `lists[0]` holds the cues seen firing this session. */
+export interface TmixStructure {
+  kind: 'theatremix';
+  version: string;
+  show: string;
+  scope: string;
+  lists: CueList[];
+}
+
+export type Structure = QlabStructure | EosStructure | TmixStructure | null;
 
 export interface QlabWorkspaceLive {
   playheads: Record<string, string | null>;
@@ -96,6 +105,25 @@ export interface QlabLive {
   workspaces: Record<string, QlabWorkspaceLive>;
 }
 
+export interface TmixCue {
+  number: string;
+  text: string;
+  /** red | yellow | green | blue | purple, or '' */
+  colour: string;
+  /** Unix time in ms when it fired. */
+  at: number;
+}
+
+export interface TmixLive {
+  /** The cue that fired last; null until one fires after connecting. */
+  current: TmixCue | null;
+  /** Most recent first. */
+  history: TmixCue[];
+  subscribed: boolean;
+  /** TheatreMix refused: it already notifies its maximum of five programs. */
+  subscribeFailed: boolean;
+}
+
 export interface EosLive {
   active: { id: string; percent: number } | null;
   pending: string | null;
@@ -106,7 +134,7 @@ export interface Device {
   status: DeviceStatus;
   defaultName: string;
   structure: Structure;
-  live: QlabLive | EosLive | null;
+  live: QlabLive | EosLive | TmixLive | null;
 }
 
 export type Trigger = 'go' | 'standby';

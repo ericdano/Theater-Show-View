@@ -8,8 +8,9 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 
 - **QLab 4 & 5**: workspaces (with passcodes), cue lists, groups, playhead, running cues with elapsed and remaining time, colors, cue notes.
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
+- **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
-- **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (port 53000) and Eos (port 3037). Link-local 169.254.x.x networks are included.
+- **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
 - **Stage view**: a board of panels covering every connected device (QLab, Eos, …). Each panel shows one device as:
   - **Now & next**: running cues with time left and the note in effect, then the cue on standby and the next note (flagged *Get ready* when crew must act before the GO), with a draggable divider;
@@ -83,6 +84,19 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes are saved per show (QLab workspace or Eos show file) to a `.cuenotes` file, which you can keep with the show files or copy to another Cue View server.
 
 When loading, choose **Replace** to swap out the show's current notes, or **Add** to merge them in. Loaded notes are matched to cues by cue ID first and by cue number second, so a file still works with a copy of the workspace. Cue View reports any notes it couldn't match. Loading needs edit access; saving needs only view access.
+
+## TheatreMix
+
+Cue View uses TheatreMix's OSC API (UDP port 32000, nothing to turn on). It only listens: it never fires, moves or edits cues.
+
+TheatreMix reports cues as they fire, and nothing else. So Cue View shows:
+- the cue that fired last, large, with its text, colour and how long ago;
+- every cue fired this session, latest first;
+- Stage Crew notes, attached by cue number. You can add a note at any cue number, even one that hasn't fired yet (*Add a Stage Crew note at cue …*). Like QLab and Eos notes, a note stays up until the next note's cue fires, and *Up next* shows the next note after the last cue.
+
+TheatreMix doesn't report its cue list, the next cue, DCA assignments or mutes, so Cue View can't show them. After connecting, it doesn't know the current cue until the next GO.
+
+TheatreMix sends cue events to at most **five** programs. Crew devices should connect through a Cue View server, which uses one of the five for everyone. If TheatreMix refuses, Cue View says so and keeps retrying.
 
 ## QLab access
 

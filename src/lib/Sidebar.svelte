@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     addDevice, app, canEdit, confirmRemoveDevice, deviceGroups, displayName, editDevice, foundKey, hiddenFound, hideFound,
-    networkHint, rescan, select,
+    kindLabel, networkHint, rescan, select,
   } from './store.svelte';
   import type { Device, DeviceKind } from './types';
   import { layout } from './layout.svelte';
@@ -118,9 +118,10 @@
       <select bind:value={kind}>
         <option value="qlab">QLab</option>
         <option value="eos">ETC Eos</option>
+        <option value="theatremix">TheatreMix</option>
       </select>
       <input placeholder="IP address or hostname" bind:value={host} required />
-      <input type="number" placeholder={kind === 'qlab' ? 'Port (53000)' : 'Port (3037)'} bind:value={port} />
+      <input type="number" placeholder={`Port (${{ qlab: 53000, eos: 3037, theatremix: 32000 }[kind]})`} bind:value={port} />
       <input placeholder="Group (optional), e.g. Main Stage" bind:value={group} list="device-groups" />
       <div class="row">
         <button type="button" onclick={() => (adding = false)}>Cancel</button>
@@ -154,7 +155,7 @@
               <span class="text">
                 <span class="name">{displayName(d)}</span>
                 <span class="sub">
-                  {d.config.kind === 'qlab' ? 'QLab' : 'Eos'} · {d.config.host} · {statusText(d.status)}
+                  {kindLabel(d.config.kind)} · {d.config.host} · {statusText(d.status)}
                 </span>
                 {#if d.status.state !== 'live' && d.status.detail}
                   <span class="sub err">{d.status.detail}</span>
@@ -188,7 +189,7 @@
       <li class="found">
         <span class="text">
           <span class="name">{f.name}</span>
-          <span class="sub">{f.kind === 'qlab' ? 'QLab' : 'Eos'} · {f.host}{f.via === 'bonjour' ? ' · Bonjour' : ''}</span>
+          <span class="sub">{kindLabel(f.kind)} · {f.host}{f.via === 'bonjour' ? ' · Bonjour' : ''}</span>
         </span>
         <button onclick={() => addDevice(f.kind, f.host, f.port)}>Add</button>
         <button class="icon" title="Hide from this list" aria-label="Hide {f.name} at {f.host}" onclick={() => hideFound(foundKey(f))}>✕</button>
@@ -203,7 +204,7 @@
       <ul>
         {#each hidden as f (f.kind + f.host)}
           <li class="found dim">
-            <span class="text"><span class="name">{f.name}</span><span class="sub">{f.kind === 'qlab' ? 'QLab' : 'Eos'} · {f.host}</span></span>
+            <span class="text"><span class="name">{f.name}</span><span class="sub">{kindLabel(f.kind)} · {f.host}</span></span>
             <button onclick={() => hideFound(foundKey(f), false)}>Unhide</button>
           </li>
         {/each}

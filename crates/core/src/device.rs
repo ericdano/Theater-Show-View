@@ -21,18 +21,20 @@ use rosc::OscMessage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 
 use crate::notes::Notes;
-use crate::osc::{SlipDecoder, slip_encode};
-use crate::{Emit, eos, qlab};
+use crate::osc::{SlipDecoder, flatten, slip_encode};
+use crate::{Emit, eos, qlab, tmix};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceKind {
     Qlab,
     Eos,
+    Theatremix,
 }
 
 impl DeviceKind {
@@ -40,13 +42,19 @@ impl DeviceKind {
         match self {
             DeviceKind::Qlab => 53000,
             DeviceKind::Eos => 3037,
+            DeviceKind::Theatremix => 32000,
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             DeviceKind::Qlab => "QLab",
             DeviceKind::Eos => "ETC Eos",
+            DeviceKind::Theatremix => "TheatreMix",
         }
+    }
+    /// OSC over UDP datagrams rather than SLIP-framed TCP.
+    pub fn udp(self) -> bool {
+        matches!(self, DeviceKind::Theatremix)
     }
 }
 
@@ -193,6 +201,79 @@ pub fn make_protocol(cfg: &DeviceConfig) -> Box<dyn Protocol> {
     match cfg.kind {
         DeviceKind::Qlab => Box::new(qlab::Qlab::new(cfg)),
         DeviceKind::Eos => Box::new(eos::Eos::new(cfg)),
+        DeviceKind::Theatremix => Box::new(tmix::TheatreMix::new(cfg)),
+    }
+}
+
+/// The connection to a device: SLIP-framed OSC over TCP, or OSC over UDP.
+enum Link {
+    Tcp { rd: OwnedReadHalf, wr: OwnedWriteHalf, decoder: SlipDecoder },
+    /// Connected to the device's address, so only its datagrams arrive.
+    Udp(UdpSocket),
+}
+
+impl Link {
+    async fn open(host: &str, port: u16, udp: bool) -> Result<Link, String> {
+        let connect = async {
+            if udp {
+                let target = tokio::net::lookup_host((host, port))
+                    .await
+                    .map_err(|e| format!("connect failed: {e}"))?
+                    .find(|a| a.is_ipv4())
+                    .ok_or_else(|| format!("connect failed: no IPv4 address for {host}"))?;
+                let sock = UdpSocket::bind(("0.0.0.0", 0)).await.map_err(|e| format!("connect failed: {e}"))?;
+                sock.connect(target).await.map_err(|e| format!("connect failed: {e}"))?;
+                Ok(Link::Udp(sock))
+            } else {
+                let stream = TcpStream::connect((host, port)).await.map_err(|e| format!("connect failed: {e}"))?;
+                let _ = stream.set_nodelay(true);
+                let (rd, wr) = stream.into_split();
+                Ok(Link::Tcp { rd, wr, decoder: SlipDecoder::default() })
+            }
+        };
+        tokio::time::timeout(CONNECT_TIMEOUT, connect).await.map_err(|_| "connect timed out".to_string())?
+    }
+
+    async fn send(&mut self, msgs: Vec<OscMessage>) -> Result<(), String> {
+        match self {
+            Link::Tcp { wr, .. } => {
+                let bytes: Vec<u8> = msgs.iter().flat_map(slip_encode).collect();
+                match tokio::time::timeout(WRITE_TIMEOUT, wr.write_all(&bytes)).await {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(e)) => Err(format!("write failed: {e}")),
+                    Err(_) => Err("write timed out".into()),
+                }
+            }
+            Link::Udp(sock) => {
+                for m in msgs {
+                    let bytes = rosc::encoder::encode(&rosc::OscPacket::Message(m)).map_err(|e| format!("encode failed: {e:?}"))?;
+                    sock.send(&bytes).await.map_err(|e| format!("send failed: {e}"))?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Wait for data and decode it. Cancel-safe (used in `select!`).
+    async fn recv(&mut self, buf: &mut [u8]) -> Result<Vec<OscMessage>, String> {
+        match self {
+            Link::Tcp { rd, decoder, .. } => match rd.read(buf).await {
+                Ok(0) => Err("device closed the connection".into()),
+                Ok(n) => Ok(decoder.feed(&buf[..n])),
+                Err(e) => Err(format!("read failed: {e}")),
+            },
+            Link::Udp(sock) => match sock.recv(buf).await {
+                Ok(n) => {
+                    let mut out = Vec::new();
+                    if let Ok((_, packet)) = rosc::decoder::decode_udp(&buf[..n]) {
+                        flatten(packet, &mut out);
+                    }
+                    Ok(out)
+                }
+                // e.g. "connection refused" when nothing listens on the port.
+                Err(e) => Err(format!("receive failed: {e}")),
+            },
+        }
     }
 }
 
@@ -247,15 +328,12 @@ impl Runner {
                 continue;
             }
             self.set_status(DeviceStatus::connecting(attempt, detail.clone()));
-            let addr = (self.cfg.host.clone(), self.cfg.port);
-            let end = match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
-                Ok(Ok(stream)) => {
+            let end = match Link::open(&self.cfg.host, self.cfg.port, self.cfg.kind.udp()).await {
+                Ok(link) => {
                     attempt = 0;
-                    log::info!("{} {}: connected", self.cfg.kind.label(), self.cfg.host);
-                    self.session(stream).await
+                    self.session(link).await
                 }
-                Ok(Err(e)) => SessionEnd::Lost(format!("connect failed: {e}")),
-                Err(_) => SessionEnd::Lost("connect timed out".into()),
+                Err(e) => SessionEnd::Lost(e),
             };
 
             let mut io = Io::default();
@@ -325,16 +403,22 @@ impl Runner {
         }
     }
 
-    async fn session(&mut self, stream: TcpStream) -> SessionEnd {
-        let _ = stream.set_nodelay(true);
-        let (mut rd, mut wr) = stream.into_split();
-        let mut decoder = SlipDecoder::default();
+    async fn session(&mut self, mut link: Link) -> SessionEnd {
         let mut buf = vec![0u8; 64 * 1024];
         let mut last_rx = Instant::now();
         let mut last_emit = Instant::now() - EMIT_INTERVAL;
         let mut pending = Io::default();
+        let label = self.cfg.kind.label();
 
-        self.set_status(DeviceStatus { state: "live", detail: String::new(), attempt: 0, retry_in_ms: 0 });
+        // TCP is live once connected. UDP has no connection: it's live when the
+        // device first answers.
+        let mut live = !matches!(link, Link::Udp(_));
+        if live {
+            log::info!("{label} {}: connected", self.cfg.host);
+            self.set_status(DeviceStatus { state: "live", detail: String::new(), attempt: 0, retry_in_ms: 0 });
+        } else {
+            self.set_status(DeviceStatus::connecting(0, "waiting for a reply".into()));
+        }
         self.proto.on_connected(&mut pending);
 
         let mut tick = tokio::time::interval(TICK);
@@ -343,15 +427,12 @@ impl Runner {
         loop {
             // Flush anything the protocol queued.
             if !pending.out.is_empty() {
-                let mut bytes = Vec::new();
-                for m in pending.out.drain(..) {
+                let out = std::mem::take(&mut pending.out);
+                for m in &out {
                     log::trace!("{} tx {} {:?}", self.cfg.host, m.addr, m.args);
-                    bytes.extend(slip_encode(&m));
                 }
-                match tokio::time::timeout(WRITE_TIMEOUT, wr.write_all(&bytes)).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(e)) => return SessionEnd::Lost(format!("write failed: {e}")),
-                    Err(_) => return SessionEnd::Lost("write timed out".into()),
+                if let Err(e) = link.send(out).await {
+                    return SessionEnd::Lost(e);
                 }
             }
             if last_emit.elapsed() >= EMIT_INTERVAL || !pending.cue_events.is_empty() {
@@ -360,16 +441,20 @@ impl Runner {
             }
 
             tokio::select! {
-                r = rd.read(&mut buf) => match r {
-                    Ok(0) => return SessionEnd::Lost("device closed the connection".into()),
-                    Ok(n) => {
+                r = link.recv(&mut buf) => match r {
+                    Ok(msgs) => {
                         last_rx = Instant::now();
-                        for m in decoder.feed(&buf[..n]) {
+                        if !live && !msgs.is_empty() {
+                            live = true;
+                            log::info!("{label} {}: connected", self.cfg.host);
+                            self.set_status(DeviceStatus { state: "live", detail: String::new(), attempt: 0, retry_in_ms: 0 });
+                        }
+                        for m in msgs {
                             log::trace!("{} rx {} {:?}", self.cfg.host, m.addr, m.args);
                             self.proto.on_message(m, &mut pending);
                         }
                     }
-                    Err(e) => return SessionEnd::Lost(format!("read failed: {e}")),
+                    Err(e) => return SessionEnd::Lost(e),
                 },
                 _ = tick.tick() => {
                     let now = Instant::now();

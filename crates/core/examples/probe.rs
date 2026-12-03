@@ -50,7 +50,7 @@ async fn main() {
             tokio::time::sleep(Duration::from_secs(4)).await;
             return;
         }
-        let kind = match args.first().map(String::as_str) { Some("eos") => DeviceKind::Eos, _ => DeviceKind::Qlab };
+        let kind = match args.first().map(String::as_str) { Some("eos") => DeviceKind::Eos, Some("theatremix") => DeviceKind::Theatremix, _ => DeviceKind::Qlab };
         let host = args.get(1).cloned().unwrap_or("127.0.0.1".into());
         let secs: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
         let notes = Notes::new(None);

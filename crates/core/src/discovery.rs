@@ -218,9 +218,40 @@ impl Discovery {
             }
         })
         .await;
+        for (ip, show) in theatremix_sweep(&sweep_targets(&self.networks)).await {
+            let name = if show.is_empty() { "TheatreMix".to_string() } else { format!("TheatreMix · {show}") };
+            let port = DeviceKind::Theatremix.default_port();
+            self.add(Found { kind: DeviceKind::Theatremix, name, host: ip.to_string(), port, via: "scan" });
+        }
         self.scanning.store(false, Ordering::SeqCst);
         self.publish();
     }
+}
+
+/// TheatreMix answers OSC over UDP only: ask every address at once from one
+/// socket and collect who replies. Returns (address, show name).
+pub async fn theatremix_sweep(targets: &[Ipv4Addr]) -> Vec<(Ipv4Addr, String)> {
+    let Ok(sock) = tokio::net::UdpSocket::bind(("0.0.0.0", 0)).await else { return vec![] };
+    let Ok(hello) = rosc::encoder::encode(&rosc::OscPacket::Message(crate::tmix::hello())) else { return vec![] };
+    let port = DeviceKind::Theatremix.default_port();
+    for ip in targets {
+        let _ = sock.send_to(&hello, (*ip, port)).await;
+    }
+    let mut found = Vec::new();
+    let mut buf = [0u8; 2048];
+    let deadline = tokio::time::Instant::now() + REPLY_TIMEOUT;
+    while let Ok(Ok((n, from))) = tokio::time::timeout_at(deadline, sock.recv_from(&mut buf)).await {
+        let (IpAddr::V4(ip), true) = (from.ip(), from.port() == port) else { continue };
+        let Ok((_, packet)) = rosc::decoder::decode_udp(&buf[..n]) else { continue };
+        let mut msgs = Vec::new();
+        crate::osc::flatten(packet, &mut msgs);
+        if let Some((_, show)) = msgs.iter().find_map(crate::tmix::hello_reply)
+            && !found.iter().any(|(f, _)| *f == ip)
+        {
+            found.push((ip, show));
+        }
+    }
+    found
 }
 
 /// IPv4 addresses of this computer.
@@ -292,6 +323,7 @@ pub async fn probe(ip: Ipv4Addr, kind: DeviceKind) -> Option<String> {
     let hello = match kind {
         DeviceKind::Qlab => msg("/workspaces", vec![]),
         DeviceKind::Eos => msg("/eos/ping", vec![]),
+        DeviceKind::Theatremix => return None, // UDP: see theatremix_sweep
     };
     s.write_all(&slip_encode(&hello)).await.ok()?;
     let mut dec = SlipDecoder::default();

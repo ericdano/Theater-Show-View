@@ -191,12 +191,20 @@ export function displayName(d: Device) {
   return d.config.name || d.defaultName || d.config.host;
 }
 
-/** All cue scopes of a device: QLab workspaces, or the one Eos show. */
+export const KIND_LABELS: Record<DeviceKind, string> = { qlab: 'QLab', eos: 'ETC Eos', theatremix: 'TheatreMix' };
+export const kindLabel = (k: DeviceKind) => KIND_LABELS[k] ?? k;
+
+/** TheatreMix colour names → swatch colours (matching QLab's). */
+export const CUE_COLOURS: Record<string, string> = {
+  red: '#a8322b', orange: '#b8651a', yellow: '#b09a17', green: '#3c8a2e', blue: '#2a5fa8', purple: '#6e3ba0',
+};
+
+/** All cue scopes of a device: QLab workspaces, or the one Eos / TheatreMix show. */
 export function scopesOf(d: Device | undefined): Scope[] {
   const s = d?.structure;
   if (!s) return [];
   if (s.kind === 'qlab') return s.workspaces.map((w) => ({ id: w.id, name: w.name, lists: w.lists }));
-  return [{ id: s.scope, name: s.show || 'Eos', lists: s.lists }];
+  return [{ id: s.scope, name: s.show || kindLabel(s.kind), lists: s.lists }];
 }
 
 /** The scope currently shown for a device. */
@@ -215,6 +223,7 @@ export function standbyIds(d: Device, scope: string): string[] {
     const ws = (d.live as import('./types').QlabLive).workspaces?.[scope];
     return ws ? (Object.values(ws.playheads).filter(Boolean) as string[]) : [];
   }
+  if (s.kind === 'theatremix') return []; // TheatreMix doesn't report what's next
   const p = (d.live as import('./types').EosLive).pending;
   return p ? [p] : [];
 }
@@ -224,9 +233,24 @@ export function notesFor(scope: Scope): Note[] {
   const order = new Map<string, number>();
   let i = 0;
   for (const l of scope.lists) for (const c of l.cues) order.set(c.id, i++);
-  return app.notes
-    .filter((n) => n.scope === scope.id)
-    .sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9));
+  const notes = app.notes.filter((n) => n.scope === scope.id);
+  // TheatreMix only knows cues that have fired: order its notes by cue number.
+  if (scope.id.startsWith('tmix:')) return notes.sort((a, b) => cueNum(a.cueNumber) - cueNum(b.cueNumber));
+  return notes.sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9));
+}
+
+const cueNum = (n: string) => {
+  const v = parseFloat(n);
+  return Number.isNaN(v) ? 1e9 : v;
+};
+
+/** "12s ago", "3m ago", "1h 5m ago". */
+export function ago(ms: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  return `${Math.floor(m / 60)}h ${m % 60}m ago`;
 }
 
 /** QLab's time format: `mm:ss.cc`, with hours (`h:mm:ss.cc`) from one hour up. */
