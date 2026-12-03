@@ -24,6 +24,8 @@ export const app = $state({
   /** Mode, sharing and server connection, from the Rust side. */
   status: null as AppStatus | null,
   settingsOpen: false,
+  /** Device whose settings form is open. */
+  editingDeviceId: null as string | null,
 });
 
 /** Whether this app may change devices and notes (false for view-only server clients). */
@@ -123,8 +125,8 @@ export function select(id: string) {
   localStorage.setItem('selected', id);
 }
 
-export async function addDevice(kind: DeviceKind, host: string, port?: number, name?: string) {
-  const d = await call<Device>('add_device', { kind, host, port: port || null, name: name || null });
+export async function addDevice(kind: DeviceKind, host: string, port?: number, name?: string, group?: string) {
+  const d = await call<Device>('add_device', { kind, host, port: port || null, name: name || null, group: group || null });
   if (d) {
     app.devices[d.config.id] = d;
     select(d.config.id);
@@ -133,6 +135,46 @@ export async function addDevice(kind: DeviceKind, host: string, port?: number, n
 
 export const updateDevice = (config: DeviceConfig) => call('update_device', { config });
 export const removeDevice = (id: string) => call('remove_device', { id });
+
+/** Ask, then remove a device. Its notes are kept. */
+export async function confirmRemoveDevice(d: Device) {
+  if (await confirmAction(`Remove ${displayName(d)} from Cue View? Its Stage Crew notes are kept.`, 'Remove')) {
+    if (app.editingDeviceId === d.config.id) app.editingDeviceId = null;
+    await removeDevice(d.config.id);
+  }
+}
+
+/** Open a device's settings form (selecting it first). */
+export function editDevice(id: string) {
+  select(id);
+  app.editingDeviceId = app.editingDeviceId === id ? null : id;
+}
+
+/** Group names in use, sorted. */
+export function deviceGroups(): string[] {
+  return [...new Set(Object.values(app.devices).map((d) => d.config.group?.trim() || '').filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+// Discovered devices the user chose to hide from "On the network", kept on this device.
+const HIDDEN_KEY = 'cueview.hiddenFound';
+export const hiddenFound = $state<string[]>(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]'));
+export const foundKey = (f: { kind: string; host: string; port: number }) => `${f.kind}@${f.host}:${f.port}`;
+export function hideFound(key: string, hide = true) {
+  const i = hiddenFound.indexOf(key);
+  if (hide && i < 0) hiddenFound.push(key);
+  if (!hide && i >= 0) hiddenFound.splice(i, 1);
+  localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenFound));
+}
+
+/** A hint when a connection error looks like macOS's Local Network privacy block. */
+export function networkHint(detail: string | undefined): string {
+  if (!detail) return '';
+  if (/no route to host|os error 65|EHOSTUNREACH/i.test(detail) && /Mac/i.test(navigator.userAgent))
+    return 'macOS may be blocking Cue View from the local network. Turn it on in System Settings › Privacy & Security › Local Network, then quit and reopen Cue View.';
+  return '';
+}
 export const reconnectDevice = (id: string) => call('reconnect_device', { id });
 export const setField = (id: string, key: string, value: string) =>
   call('set_device_field', { id, key, value });

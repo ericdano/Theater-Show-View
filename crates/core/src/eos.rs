@@ -309,6 +309,7 @@ mod tests {
             port: 3037,
             fields: HashMap::new(),
             enabled: true,
+            group: String::new(),
         })
     }
 

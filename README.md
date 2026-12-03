@@ -11,6 +11,7 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (port 53000) and Eos (port 3037). Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew, split into **Now** (running cues with time left, and the note in effect) and **Up next** (the standby cue and the next note), with a draggable divider.
+- **Device list with groups**: put devices in groups, such as one per theatre (Group field when adding or editing a device). Groups fold shut. Hover a device for ✎ edit and ✕ remove. Discovered devices you don't want can be hidden with ✕.
 - **Arrangeable window, remembered on each device:**
   - the device list collapses to a slim strip (« or ⌘B), and its width can be dragged;
   - the Stage Crew notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it). Its size is a share of the window, so it grows and shrinks with the window;
@@ -101,6 +102,13 @@ cargo run -p cueview-core --example probe -- remote 127.0.0.1:47100 PASSCODE
 ```
 
 Set `RUST_LOG=cueview_core=trace` to log every OSC message sent and received.
+
+### Test builds
+
+- **macOS**: `scripts/build-mac.sh` builds a universal app (Apple silicon and Intel) plus `cueview-server`, in `target/universal-apple-darwin/release/bundle/dmg/`.
+- **Windows**: run the *Build Windows* workflow on GitHub (`gh workflow run build-windows.yml`); the installer and `cueview-server.exe` are attached to the run.
+
+On macOS the app asks for **Local Network** access on first launch. Without it, it can't find or reach devices, and connections fail with "No route to host". Turn it on in System Settings › Privacy & Security › Local Network.
 
 ### Layout
 

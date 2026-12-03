@@ -743,6 +743,7 @@ mod tests {
             port: 53000,
             fields: HashMap::from([("passcode".into(), "1234".into())]),
             enabled: true,
+            group: String::new(),
         }
     }
 

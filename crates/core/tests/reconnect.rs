@@ -59,7 +59,7 @@ async fn recovers_from_drop_and_from_silence() {
         let port = listener.local_addr().unwrap().port();
         let log = Arc::new(Log::default());
         let mgr = DeviceManager::new(log.clone(), Notes::new(None), None);
-        mgr.add(DeviceKind::Qlab, "127.0.0.1".into(), Some(port), String::new()).unwrap();
+        mgr.add(DeviceKind::Qlab, "127.0.0.1".into(), Some(port), String::new(), String::new()).unwrap();
 
         // 1st connection: loads cues, then the server hangs up.
         let (s, _) = listener.accept().await.unwrap();
@@ -95,7 +95,7 @@ async fn disconnect_holds_off_until_reconnected() {
     let port = listener.local_addr().unwrap().port();
     let log = Arc::new(Log::default());
     let mgr = DeviceManager::new(log.clone(), Notes::new(None), None);
-    let snap = mgr.add(DeviceKind::Qlab, "127.0.0.1".into(), Some(port), String::new()).unwrap();
+    let snap = mgr.add(DeviceKind::Qlab, "127.0.0.1".into(), Some(port), String::new(), String::new()).unwrap();
 
     let (s, _) = listener.accept().await.unwrap();
     let server = tokio::spawn(fake_qlab(s, None));

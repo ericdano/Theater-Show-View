@@ -11,6 +11,8 @@ export interface DeviceConfig {
   fields: Record<string, string>;
   /** False when disconnected by the user (kept, but not connected). */
   enabled: boolean;
+  /** Optional group in the device list, e.g. a theatre. Empty = ungrouped. */
+  group: string;
 }
 
 export interface DeviceStatus {

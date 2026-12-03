@@ -44,7 +44,7 @@ async fn main() {
             tokio::time::sleep(Duration::from_secs(2)).await;
             println!("[status] {:?}", c.status());
             if let Some(host) = args.get(3) {
-                let r = c.request(cueview_core::Request::AddDevice { kind: DeviceKind::Qlab, host: host.clone(), port: None, name: None }).await;
+                let r = c.request(cueview_core::Request::AddDevice { kind: DeviceKind::Qlab, host: host.clone(), port: None, name: None, group: None }).await;
                 println!("[add] {:?}", r.map(|_| "ok"));
             }
             tokio::time::sleep(Duration::from_secs(4)).await;
@@ -55,7 +55,7 @@ async fn main() {
         let secs: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
         let notes = Notes::new(None);
         let mgr = DeviceManager::new(emit.clone(), notes, None);
-        let snap = mgr.add(kind, host, None, String::new()).unwrap();
+        let snap = mgr.add(kind, host, None, String::new(), String::new()).unwrap();
         if let Some(p) = args.get(3) {
             mgr.set_field(&snap.config.id, "passcode".into(), p.clone()).unwrap();
         }

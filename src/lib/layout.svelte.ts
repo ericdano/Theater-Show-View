@@ -14,6 +14,8 @@ export interface Layout {
   notesInnerSplit: number;
   /** Stage view: share taken by "Now" vs "Up next". */
   stageSplit: number;
+  /** Device-list groups folded shut. */
+  collapsedGroups: string[];
 }
 
 export const DEFAULT_LAYOUT: Layout = {
@@ -24,6 +26,7 @@ export const DEFAULT_LAYOUT: Layout = {
   notesFraction: 0.3,
   notesInnerSplit: 0.45,
   stageSplit: 0.6,
+  collapsedGroups: [],
 };
 
 /** Default notes share when docked above or below the cues. */

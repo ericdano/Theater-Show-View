@@ -65,6 +65,26 @@ pub struct DeviceConfig {
     /// When false the device is kept (settings, cue list) but not connected.
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Optional group shown in the device list, e.g. a theatre or venue.
+    #[serde(default)]
+    pub group: String,
+}
+
+/// Reject addresses that are plainly mistyped. A name made only of digits and
+/// dots must be a full IPv4 address: "192.168.170" would otherwise be read as
+/// 192.168.0.170 and silently never connect.
+pub fn check_host(host: &str) -> Result<(), String> {
+    let host = host.trim();
+    if host.is_empty() {
+        return Err("an address is required".into());
+    }
+    if host.contains(char::is_whitespace) {
+        return Err(format!("“{host}” is not a valid address"));
+    }
+    if host.chars().all(|c| c.is_ascii_digit() || c == '.') && host.parse::<std::net::Ipv4Addr>().is_err() {
+        return Err(format!("“{host}” is not a complete IP address: it needs four numbers from 0 to 255, like 192.168.1.170"));
+    }
+    Ok(())
 }
 
 fn yes() -> bool {
@@ -488,11 +508,9 @@ impl DeviceManager {
         snapshot
     }
 
-    pub fn add(&self, kind: DeviceKind, host: String, port: Option<u16>, name: String) -> Result<DeviceSnapshot, String> {
+    pub fn add(&self, kind: DeviceKind, host: String, port: Option<u16>, name: String, group: String) -> Result<DeviceSnapshot, String> {
         let host = host.trim().to_string();
-        if host.is_empty() {
-            return Err("an address is required".into());
-        }
+        check_host(&host)?;
         if self.find(kind, &host).is_some() {
             return Err(format!("{} at {host} is already added", kind.label()));
         }
@@ -504,6 +522,7 @@ impl DeviceManager {
             port: port.unwrap_or(kind.default_port()),
             fields: HashMap::new(),
             enabled: true,
+            group: group.trim().to_string(),
         };
         let snap = self.spawn(cfg);
         self.save();
@@ -519,7 +538,10 @@ impl DeviceManager {
             .map(|s| s.config.id.clone())
     }
 
-    pub fn update(&self, cfg: DeviceConfig) -> Result<(), String> {
+    pub fn update(&self, mut cfg: DeviceConfig) -> Result<(), String> {
+        cfg.host = cfg.host.trim().to_string();
+        cfg.group = cfg.group.trim().to_string();
+        check_host(&cfg.host)?;
         {
             let mut shared = self.shared.lock().unwrap();
             let s = shared.get_mut(&cfg.id).ok_or("no such device")?;
@@ -591,5 +613,22 @@ mod tests {
         assert_eq!(backoff(3), Duration::from_millis(2000));
         assert_eq!(backoff(10), BACKOFF_MAX);
         assert_eq!(backoff(1000), BACKOFF_MAX);
+    }
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::check_host;
+
+    #[test]
+    fn rejects_incomplete_ip_addresses() {
+        assert!(check_host("192.168.1.170").is_ok());
+        assert!(check_host("qlab-mac.local").is_ok());
+        assert!(check_host("10.98.1.5").is_ok());
+        assert!(check_host("192.168.170").is_err());
+        assert!(check_host("192.168.1.300").is_err());
+        assert!(check_host("192.168.1.").is_err());
+        assert!(check_host("").is_err());
+        assert!(check_host("10.0.0.1 extra").is_err());
     }
 }

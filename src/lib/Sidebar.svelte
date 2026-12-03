@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { addDevice, app, canEdit, displayName, rescan, select } from './store.svelte';
-  import type { DeviceKind } from './types';
+  import {
+    addDevice, app, canEdit, confirmRemoveDevice, deviceGroups, displayName, editDevice, foundKey, hiddenFound, hideFound,
+    networkHint, rescan, select,
+  } from './store.svelte';
+  import type { Device, DeviceKind } from './types';
   import { layout } from './layout.svelte';
 
   let { collapsed = false }: { collapsed?: boolean } = $props();
@@ -9,16 +12,35 @@
   let kind = $state<DeviceKind>('qlab');
   let host = $state('');
   let port = $state<number | undefined>();
+  let group = $state('');
+  let showHidden = $state(false);
 
   const devices = $derived(
     Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))),
   );
+  /** Devices by group: named groups A–Z, then ungrouped ("") last. */
+  const grouped = $derived.by(() => {
+    const m = new Map<string, Device[]>();
+    for (const g of deviceGroups()) m.set(g, []);
+    m.set('', []);
+    for (const d of devices) m.get(d.config.group?.trim() || '')!.push(d);
+    return [...m.entries()].filter(([, ds]) => ds.length > 0);
+  });
+  const hasGroups = $derived(grouped.some(([g]) => g !== ''));
   // Discovered devices not added yet.
-  const fresh = $derived(
+  const unadded = $derived(
     app.found.filter(
       (f) => !Object.values(app.devices).some((d) => d.config.kind === f.kind && d.config.host === f.host),
     ),
   );
+  const fresh = $derived(unadded.filter((f) => !hiddenFound.includes(foundKey(f))));
+  const hidden = $derived(unadded.filter((f) => hiddenFound.includes(foundKey(f))));
+
+  function toggleGroup(g: string) {
+    const i = layout.collapsedGroups.indexOf(g);
+    if (i >= 0) layout.collapsedGroups.splice(i, 1);
+    else layout.collapsedGroups.push(g);
+  }
 
   function statusText(s: (typeof devices)[number]['status']) {
     if (s.state === 'live') return 'Connected';
@@ -29,7 +51,7 @@
 
   async function submit(e: Event) {
     e.preventDefault();
-    await addDevice(kind, host, port);
+    await addDevice(kind, host, port, undefined, group);
     if (!app.error) {
       adding = false;
       host = '';
@@ -47,12 +69,15 @@
       title={r?.state === 'live' ? `Server: ${r.server || r.address}` : 'Not connected to the server'}></span>
   {/if}
   <div class="rail-list">
-    {#each devices as d (d.config.id)}
+ {#each grouped as [g, ds], gi (g)}
+    {#if hasGroups && gi > 0}<hr title={g || 'Ungrouped'} />{/if}
+    {#each ds as d (d.config.id)}
       <button class="rail-dev" class:on={app.selectedId === d.config.id} title="{displayName(d)} · {statusText(d.status)}" onclick={() => select(d.config.id)}>
         <span class="dot {d.status.state}"></span>
         <span class="abbr">{displayName(d).slice(0, 2)}</span>
       </button>
     {/each}
+ {/each}
   </div>
   <button class="icon" title="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
 </nav>
@@ -95,7 +120,8 @@
         <option value="eos">ETC Eos</option>
       </select>
       <input placeholder="IP address or hostname" bind:value={host} required />
-      <input type="number" placeholder={kind === 'qlab' ? '53000' : '3037'} bind:value={port} />
+      <input type="number" placeholder={kind === 'qlab' ? 'Port (53000)' : 'Port (3037)'} bind:value={port} />
+      <input placeholder="Group (optional), e.g. Main Stage" bind:value={group} list="device-groups" />
       <div class="row">
         <button type="button" onclick={() => (adding = false)}>Cancel</button>
         <button class="primary" type="submit">Add</button>
@@ -103,26 +129,52 @@
     </form>
   {/if}
 
-  <ul>
-    {#each devices as d (d.config.id)}
-      <li>
-        <button class="device" class:on={app.selectedId === d.config.id} onclick={() => select(d.config.id)}>
-          <span class="dot {d.status.state}"></span>
-          <span class="text">
-            <span class="name">{displayName(d)}</span>
-            <span class="sub">
-              {d.config.kind === 'qlab' ? 'QLab' : 'Eos'} · {d.config.host} · {statusText(d.status)}
-            </span>
-            {#if d.status.state !== 'live' && d.status.detail}
-              <span class="sub err">{d.status.detail}</span>
+  <datalist id="device-groups">
+    {#each deviceGroups() as g (g)}<option value={g}></option>{/each}
+  </datalist>
+
+  {#each grouped as [g, ds] (g)}
+    {@const shut = layout.collapsedGroups.includes(g)}
+    {#if hasGroups}
+      <button class="group" onclick={() => toggleGroup(g)} aria-expanded={!shut}>
+        <span class="caret">{shut ? '▸' : '▾'}</span>
+        <span class="gname">{g || 'Ungrouped'}</span>
+        <span class="gdots">
+          {#each ds as d (d.config.id)}<span class="dot small {d.status.state}" title={displayName(d)}></span>{/each}
+        </span>
+      </button>
+    {/if}
+    {#if !shut}
+      <ul>
+        {#each ds as d (d.config.id)}
+          {@const hint = d.status.state !== 'live' ? networkHint(d.status.detail) : ''}
+          <li class="dev-row">
+            <button class="device" class:on={app.selectedId === d.config.id} onclick={() => select(d.config.id)}>
+              <span class="dot {d.status.state}"></span>
+              <span class="text">
+                <span class="name">{displayName(d)}</span>
+                <span class="sub">
+                  {d.config.kind === 'qlab' ? 'QLab' : 'Eos'} · {d.config.host} · {statusText(d.status)}
+                </span>
+                {#if d.status.state !== 'live' && d.status.detail}
+                  <span class="sub err">{d.status.detail}</span>
+                {/if}
+                {#if hint}<span class="sub hintline">{hint}</span>{/if}
+              </span>
+            </button>
+            {#if canEdit()}
+              <span class="actions">
+                <button class="icon" title="Edit {displayName(d)}" aria-label="Edit {displayName(d)}" onclick={() => editDevice(d.config.id)}>✎</button>
+                <button class="icon" title="Remove {displayName(d)}" aria-label="Remove {displayName(d)}" onclick={() => confirmRemoveDevice(d)}>✕</button>
+              </span>
             {/if}
-          </span>
-        </button>
-      </li>
-    {:else}
-      <li class="dim hint">No devices yet.</li>
-    {/each}
-  </ul>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {:else}
+    <ul><li class="dim hint">No devices yet.</li></ul>
+  {/each}
 
   {#if canEdit()}
   <h4>
@@ -139,11 +191,25 @@
           <span class="sub">{f.kind === 'qlab' ? 'QLab' : 'Eos'} · {f.host}{f.via === 'bonjour' ? ' · Bonjour' : ''}</span>
         </span>
         <button onclick={() => addDevice(f.kind, f.host, f.port)}>Add</button>
+        <button class="icon" title="Hide from this list" aria-label="Hide {f.name} at {f.host}" onclick={() => hideFound(foundKey(f))}>✕</button>
       </li>
     {:else}
       <li class="dim hint">{app.scanning ? 'Searching…' : 'Nothing new found.'}</li>
     {/each}
   </ul>
+  {#if hidden.length}
+    <button class="linkish" onclick={() => (showHidden = !showHidden)}>{showHidden ? 'Hide' : 'Show'} {hidden.length} hidden</button>
+    {#if showHidden}
+      <ul>
+        {#each hidden as f (f.kind + f.host)}
+          <li class="found dim">
+            <span class="text"><span class="name">{f.name}</span><span class="sub">{f.kind === 'qlab' ? 'QLab' : 'Eos'} · {f.host}</span></span>
+            <button onclick={() => hideFound(foundKey(f), false)}>Unhide</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
   {/if}
 </nav>
 {/if}
@@ -173,4 +239,20 @@
   .server.connecting { background: #3a2a14; border-color: #5a4424; }
   .found { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
   .hint { padding: 6px 8px; font-size: 13px; }
+  .dev-row { position: relative; display: flex; align-items: flex-start; }
+  .dev-row .device { padding-right: 56px; }
+  .actions { position: absolute; right: 4px; top: 6px; display: flex; gap: 0; opacity: 0; transition: opacity 0.1s; }
+  .dev-row:hover .actions, .dev-row:focus-within .actions { opacity: 1; }
+  @media (hover: none) { .actions { opacity: 1; } }
+  .actions .icon { padding: 2px 6px; font-size: 13px; color: var(--dim); }
+  .actions .icon:hover { color: var(--text); }
+  .hintline { white-space: normal; color: var(--warn); }
+  .group { display: flex; align-items: center; gap: 6px; width: calc(100% - 12px); margin: 10px 6px 2px; padding: 4px 6px; background: none; border: none; text-align: left; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .group:hover { color: var(--text); }
+  .caret { width: 10px; }
+  .gname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gdots { display: flex; gap: 3px; }
+  .dot.small { width: 6px; height: 6px; }
+  .rail hr { width: 24px; border: none; border-top: 1px solid #3a3a3e; margin: 4px 0; }
+  .linkish { background: none; border: none; color: var(--dim); font-size: 12px; padding: 4px 14px; text-decoration: underline; }
 </style>

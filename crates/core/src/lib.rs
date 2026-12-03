@@ -96,7 +96,7 @@ pub enum Role {
 #[serde(tag = "cmd", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Request {
     GetState,
-    AddDevice { kind: DeviceKind, host: String, port: Option<u16>, name: Option<String> },
+    AddDevice { kind: DeviceKind, host: String, port: Option<u16>, name: Option<String>, group: Option<String> },
     UpdateDevice { config: DeviceConfig },
     RemoveDevice { id: String },
     ReconnectDevice { id: String },
@@ -200,9 +200,9 @@ impl Core {
         let ok = |_| Ok(Value::Null);
         match req {
             Request::GetState => Ok(self.state()),
-            Request::AddDevice { kind, host, port, name } => self
+            Request::AddDevice { kind, host, port, name, group } => self
                 .devices
-                .add(kind, host, port, name.unwrap_or_default())
+                .add(kind, host, port, name.unwrap_or_default(), group.unwrap_or_default())
                 .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string())),
             Request::UpdateDevice { config } => self.devices.update(config).and_then(ok),
             Request::RemoveDevice { id } => self.devices.remove(&id).and_then(ok),

@@ -79,11 +79,11 @@ async fn apps_share_one_device_connection_and_notes() {
     assert!(until(|| bad.status().state == "rejected", 5).await, "wrong passcode refused");
 
     // Crew can't edit.
-    let err = crew.request(Request::AddDevice { kind: DeviceKind::Qlab, host: "127.0.0.1".into(), port: Some(qlab_port), name: None }).await;
+    let err = crew.request(Request::AddDevice { kind: DeviceKind::Qlab, host: "127.0.0.1".into(), port: Some(qlab_port), name: None, group: None }).await;
     assert!(err.unwrap_err().contains("view-only"));
 
     // SM adds the device; both apps see its cues arrive.
-    sm.request(Request::AddDevice { kind: DeviceKind::Qlab, host: "127.0.0.1".into(), port: Some(qlab_port), name: None })
+    sm.request(Request::AddDevice { kind: DeviceKind::Qlab, host: "127.0.0.1".into(), port: Some(qlab_port), name: None, group: None })
         .await
         .unwrap();
     let cues = |l: &Log| l.has(|e, p| e == "device-structure" && p["structure"]["workspaces"][0]["lists"][0]["cues"].as_array().map(Vec::len) == Some(2));

@@ -17,7 +17,7 @@
 
   $effect(() => {
     // Remember the arrangement whenever it changes.
-    void [layout.sidebarCollapsed, layout.sidebarWidth, layout.notesVisible, layout.notesDock, layout.notesFraction, layout.notesInnerSplit, layout.stageSplit];
+    void [layout.sidebarCollapsed, layout.sidebarWidth, layout.notesVisible, layout.notesDock, layout.notesFraction, layout.notesInnerSplit, layout.stageSplit, layout.collapsedGroups.length];
     saveLayout();
   });
 
