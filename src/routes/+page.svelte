@@ -111,7 +111,7 @@
 {/if}
 
 <style>
-  main { display: flex; height: 100vh; }
+  main { display: flex; height: 100%; }
   .side-pane { flex: none; display: flex; min-width: 0; }
   .side-pane > :global(nav) { flex: 1; }
   .work { flex: 1; min-width: 0; display: flex; }

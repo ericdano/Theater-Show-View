@@ -209,7 +209,7 @@
 </div>
 
 <style>
-  .stage { height: 100vh; display: flex; flex-direction: column; background: #000; }
+  .stage { height: 100%; display: flex; flex-direction: column; background: #000; }
   header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--dim); font-size: 14px; flex-wrap: wrap; }
   header strong { color: var(--text); font-weight: 500; }
   .grow { flex: 1; }
@@ -223,7 +223,7 @@
     background-size: calc(100% / 24) calc(100% / 24);
   }
   .panel { position: absolute; box-sizing: border-box; padding: 3px; display: flex; flex-direction: column; }
-  .panel > * { background: #050506; }
+  .panel > .ptitle, .panel > .pbody, .panel > .lost { background: #050506; }
   .ptitle { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid #222226; border-bottom: none; border-radius: 8px 8px 0 0; font-size: 13px; color: var(--dim); min-width: 0; }
   .arranging .ptitle { cursor: move; background: #16161a; touch-action: none; color: var(--text); min-height: 32px; }
   /* While arranging, touches move panels instead of scrolling or selecting text. */

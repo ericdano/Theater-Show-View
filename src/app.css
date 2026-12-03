@@ -19,6 +19,12 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
+/* iPad / iPhone: the page runs edge to edge (viewport-fit=cover); keep content
+   clear of the status bar, home indicator and rounded corners. Zero elsewhere. */
+body {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 body { user-select: none; -webkit-user-select: none; }
 button {
   font: inherit; color: var(--text); background: var(--bg3); border: 1px solid #3a3a3e;
