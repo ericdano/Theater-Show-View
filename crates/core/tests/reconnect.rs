@@ -117,3 +117,23 @@ async fn disconnect_holds_off_until_reconnected() {
     assert!(wait_for(&log, |l| l.states().last().map(String::as_str) == Some("live"), 5).await);
     server.abort();
 }
+
+/// A UDP device (TheatreMix) with nothing listening must back off like a TCP
+/// one, not retry flat out: a UDP socket "connects" even when nobody answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn udp_device_backs_off_when_nothing_answers() {
+    // A port with nothing on it: bind, note it, close.
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let log = Arc::new(Log::default());
+    let mgr = DeviceManager::new(log.clone(), Notes::new(None), None);
+    mgr.add(DeviceKind::Theatremix, "127.0.0.1".into(), Some(port), String::new(), String::new()).unwrap();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let waits: Vec<u64> = log.0.lock().unwrap().iter()
+        .filter(|(e, p)| e == "device-status" && p["status"]["state"] == "waiting")
+        .map(|(_, p)| p["status"]["retryInMs"].as_u64().unwrap())
+        .collect();
+    assert!(!log.states().iter().any(|s| s == "live"), "never live: {:?}", log.states());
+    assert!(waits.len() <= 4, "retried too often in 4 s: {waits:?}");
+    assert!(waits.windows(2).all(|w| w[1] >= w[0]) && waits.last() > waits.first(), "wait grows: {waits:?}");
+    mgr.shutdown();
+}

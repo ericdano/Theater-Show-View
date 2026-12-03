@@ -20,6 +20,19 @@ use serde_json::{Value, json};
 use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
 
+/// The iOS (and any mobile) app is a client only: it connects to a Cue View
+/// server and never contacts show devices itself.
+const CLIENT_ONLY: bool = cfg!(mobile);
+
+/// Settings this build can't use are switched off.
+fn allowed(mut s: Settings) -> Settings {
+    if CLIENT_ONLY {
+        s.mode = Mode::Client;
+        s.share.enabled = false;
+    }
+    s
+}
+
 struct TauriEmit(tauri::AppHandle);
 
 impl Emit for TauriEmit {
@@ -162,6 +175,7 @@ impl AppState {
             "remote": remote,
             "share": share,
             "addresses": local_addresses(),
+            "clientOnly": CLIENT_ONLY,
         })
     }
 }
@@ -227,6 +241,7 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<Value, String> 
 
 #[tauri::command]
 async fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) -> Result<Value, String> {
+    let settings = allowed(settings);
     cueview_core::net::parse_list(&settings.networks)?;
     if let Some(p) = state.settings_path() {
         cueview_core::store::save_json(&p, &settings).map_err(|e| format!("could not save settings: {e}"))?;
@@ -295,10 +310,9 @@ pub fn run() {
         .setup(|app| {
             cueview_core::set_runtime(tauri::async_runtime::handle().inner().clone());
             let dir = app.path().app_data_dir().ok();
-            let settings: Settings = dir
-                .as_ref()
-                .and_then(|d| cueview_core::store::load_json(&d.join("settings.json")))
-                .unwrap_or_default();
+            let settings: Settings = allowed(
+                dir.as_ref().and_then(|d| cueview_core::store::load_json(&d.join("settings.json"))).unwrap_or_default(),
+            );
             let state = AppState {
                 app: app.handle().clone(),
                 dir,

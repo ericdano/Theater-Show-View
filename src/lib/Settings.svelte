@@ -26,6 +26,7 @@
   <form onsubmit={save}>
     <h2>Settings</h2>
 
+    {#if !status?.clientOnly}
     <fieldset>
       <legend>This app</legend>
       <label class="radio">
@@ -37,6 +38,7 @@
         <span><b>Connect to devices directly</b><br /><span class="dim">Talks to QLab and Eos itself. Can share them with other Cue View apps.</span></span>
       </label>
     </fieldset>
+    {/if}
 
     {#if s.mode === 'client'}
       <fieldset>

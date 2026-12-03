@@ -52,10 +52,12 @@
     <label>Name for this device <input bind:value={name} placeholder="e.g. SL crew iPad" /></label>
     <button class="primary" type="submit" disabled={busy || !address.trim()}>Connect</button>
 
+    {#if !app.status?.clientOnly}
     <hr />
     <button type="button" class="link" onclick={standalone} disabled={busy}>
       Use this device on its own instead: connect to QLab and Eos directly
     </button>
+    {/if}
   </form>
 </div>
 

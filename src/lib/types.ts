@@ -208,4 +208,6 @@ export interface AppStatus {
   remote: RemoteStatus | null;
   share: { running: boolean; port: number | null; clients: number; error: string } | null;
   addresses: { interface: string; address: string; prefix: number }[];
+  /** iOS: this app only connects to a Cue View server. */
+  clientOnly?: boolean;
 }

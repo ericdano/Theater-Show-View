@@ -303,6 +303,8 @@ struct Runner {
     shared: Shared,
     notes: Arc<Notes>,
     last_structure: Instant,
+    /// The current session reached "live" (TCP connected, or UDP answered).
+    reached_live: bool,
 }
 
 impl Runner {
@@ -328,13 +330,16 @@ impl Runner {
                 continue;
             }
             self.set_status(DeviceStatus::connecting(attempt, detail.clone()));
+            self.reached_live = false;
             let end = match Link::open(&self.cfg.host, self.cfg.port, self.cfg.kind.udp()).await {
-                Ok(link) => {
-                    attempt = 0;
-                    self.session(link).await
-                }
+                Ok(link) => self.session(link).await,
                 Err(e) => SessionEnd::Lost(e),
             };
+            // Only a session that went live resets the backoff. (A UDP "connection"
+            // always opens, even with nothing listening.)
+            if self.reached_live {
+                attempt = 0;
+            }
 
             let mut io = Io::default();
             self.proto.on_disconnected(&mut io);
@@ -414,6 +419,7 @@ impl Runner {
         // device first answers.
         let mut live = !matches!(link, Link::Udp(_));
         if live {
+            self.reached_live = true;
             log::info!("{label} {}: connected", self.cfg.host);
             self.set_status(DeviceStatus { state: "live", detail: String::new(), attempt: 0, retry_in_ms: 0 });
         } else {
@@ -446,6 +452,7 @@ impl Runner {
                         last_rx = Instant::now();
                         if !live && !msgs.is_empty() {
                             live = true;
+                            self.reached_live = true;
                             log::info!("{label} {}: connected", self.cfg.host);
                             self.set_status(DeviceStatus { state: "live", detail: String::new(), attempt: 0, retry_in_ms: 0 });
                         }
@@ -589,6 +596,7 @@ impl DeviceManager {
             shared: self.shared.clone(),
             notes: self.notes.clone(),
             last_structure: Instant::now() - STRUCTURE_INTERVAL,
+            reached_live: false,
         };
         crate::spawn(runner.run());
         snapshot
