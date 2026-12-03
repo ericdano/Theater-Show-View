@@ -12,8 +12,6 @@ export interface Layout {
   notesFraction: number;
   /** Inside the notes panel: share taken by "Now" (current + next) vs "All notes". */
   notesInnerSplit: number;
-  /** Stage view: share taken by "Now" vs "Up next". */
-  stageSplit: number;
   /** Device-list groups folded shut. */
   collapsedGroups: string[];
 }
@@ -25,7 +23,6 @@ export const DEFAULT_LAYOUT: Layout = {
   notesDock: 'right',
   notesFraction: 0.3,
   notesInnerSplit: 0.45,
-  stageSplit: 0.6,
   collapsedGroups: [],
 };
 

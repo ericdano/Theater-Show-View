@@ -5,6 +5,7 @@
   import DeviceView from '$lib/DeviceView.svelte';
   import NotesPanel from '$lib/NotesPanel.svelte';
   import StageView from '$lib/StageView.svelte';
+  import { board } from '$lib/stage.svelte';
   import NoteEditor from '$lib/NoteEditor.svelte';
   import Settings from '$lib/Settings.svelte';
   import ConnectPanel from '$lib/ConnectPanel.svelte';
@@ -17,7 +18,7 @@
 
   $effect(() => {
     // Remember the arrangement whenever it changes.
-    void [layout.sidebarCollapsed, layout.sidebarWidth, layout.notesVisible, layout.notesDock, layout.notesFraction, layout.notesInnerSplit, layout.stageSplit, layout.collapsedGroups.length];
+    void [layout.sidebarCollapsed, layout.sidebarWidth, layout.notesVisible, layout.notesDock, layout.notesFraction, layout.notesInnerSplit, layout.collapsedGroups.length];
     saveLayout();
   });
 
@@ -29,7 +30,11 @@
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'b') { layout.sidebarCollapsed = !layout.sidebarCollapsed; e.preventDefault(); }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') { layout.notesVisible = !layout.notesVisible; e.preventDefault(); }
-      if (e.key === 'Escape' && app.stageMode) app.stageMode = false;
+      if (e.key === 'Escape' && app.stageMode) {
+        // In Arrange mode, Esc finishes arranging first.
+        if (board.arranging) board.arranging = false;
+        else app.stageMode = false;
+      }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -62,8 +67,8 @@
 
 {#if failed}
   <div class="fatal">Cue View could not start: {failed}</div>
-{:else if app.stageMode && device}
-  <StageView {device} />
+{:else if app.stageMode}
+  <StageView />
 {:else}
   <main>
     {#if layout.sidebarCollapsed}

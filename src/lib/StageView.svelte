@@ -1,178 +1,206 @@
 <!--
-  Full-screen view for the stage crew, in two parts:
-  Now: the cue(s) running, with time left, and the note in effect.
-  Up next: the cue on standby and the next note, flagged when crew must act
-  before the GO. The divider between them is draggable and remembered.
+  Full-screen view for the stage crew: a board of panels, each showing one
+  device ("Now & next", "Cue list" or "Notes"). In Arrange mode, panels can be
+  moved (drag the title bar), resized (drag the corner), added and removed.
+  The arrangement is saved on this device, so each crew member keeps their own.
 -->
 <script lang="ts">
-  import { app, currentScope, displayName, formatQlabTime, formatTime, standbyIds } from './store.svelte';
-  import { smoothElapsed } from './countdown.svelte';
-  import { DEFAULT_LAYOUT, layout } from './layout.svelte';
-  import Splitter from './Splitter.svelte';
-  import type { CueRow, Device, EosLive, QlabLive } from './types';
+  import { app, currentScope, displayName } from './store.svelte';
+  import {
+    COLS, MIN_H, MIN_W, PANEL_KINDS, ROWS, addPanel, board, defaultPanels, ensurePanels, raise, removePanel, resetBoard,
+    saveBoard, type Panel, type PanelKind,
+  } from './stage.svelte';
+  import StageCrew from './StageCrew.svelte';
+  import StageCues from './StageCues.svelte';
+  import StageNotes from './StageNotes.svelte';
 
-  let { device }: { device: Device } = $props();
+  const devices = $derived(Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))));
+  // Until crew arrange something, show one "Now & next" panel per device.
+  const fallback = $derived(defaultPanels(devices));
+  const panels = $derived(board.panels ?? fallback);
 
-  const scope = $derived(currentScope(device));
-  const active = $derived(scope ? app.active[scope.id] : undefined);
-  const current = $derived(app.notes.find((n) => n.id === active?.noteId));
-  const next = $derived(app.notes.find((n) => n.id === active?.nextNoteId));
+  let boardEl: HTMLElement | undefined = $state();
+  let addDevice = $state('');
+  let addKind = $state<PanelKind>('crew');
 
-  /** Every cue in this show by id, in list order. */
-  const cues = $derived.by(() => {
-    const m = new Map<string, CueRow>();
-    for (const l of scope?.lists ?? []) for (const c of l.cues) if (!m.has(c.id)) m.set(c.id, c);
-    return m;
-  });
-  const standby = $derived.by(() => {
-    if (!scope) return undefined;
-    const ids = standbyIds(device, scope.id);
-    for (const c of cues.values()) if (ids.includes(c.id)) return c;
-    return undefined;
-  });
-  /** The next note belongs to the standby cue itself (rather than a later one). */
-  const nextIsStandbyCue = $derived(!!next && next.cueId === standby?.id);
-  /** Crew must act on it before the GO, and its cue is about to go. */
-  const getReady = $derived(nextIsStandbyCue && next?.trigger === 'standby');
-
-  // Running cues with their time left, in cue-list order.
-  const isQlab = $derived(device.config.kind === 'qlab');
-  const qlive = $derived(isQlab && scope ? (device.live as QlabLive | null)?.workspaces?.[scope.id] : undefined);
-  const elive = $derived(!isQlab ? (device.live as EosLive | null) : undefined);
-  const elapsedNow = smoothElapsed(() => qlive);
-  const MAX_SHOWN = 3;
-
-  const runningCues = $derived.by(() => {
-    const ids = new Set(
-      isQlab
-        ? [...(qlive?.running ?? []), ...(qlive?.paused ?? [])]
-        : elive?.active && elive.active.percent < 1 ? [elive.active.id] : [],
-    );
-    if (ids.size === 0) return [] as CueRow[];
-    // Groups run as long as their children; show the cues doing the work first.
-    return [...cues.values()].filter((c) => ids.has(c.id)).sort((a, b) => Number(!!a.isGroup) - Number(!!b.isGroup));
+  $effect(() => {
+    void JSON.stringify(board.panels);
+    saveBoard();
   });
 
-  function timing(c: CueRow): { text: string; progress: number | null; paused: boolean } {
-    if (isQlab) {
-      const el = elapsedNow(c.id) ?? 0;
-      const paused = qlive?.paused.includes(c.id) ?? false;
-      if (!c.duration) return { text: formatQlabTime(el), progress: null, paused };
-      return { text: '-' + formatQlabTime(Math.max(0, c.duration - el)), progress: Math.min(1, el / c.duration), paused };
-    }
-    const pct = elive?.active?.id === c.id ? elive.active.percent : 0;
-    if (!c.duration) return { text: `${Math.round(pct * 100)}%`, progress: pct, paused: false };
-    return { text: '-' + formatTime(Math.max(0, c.duration * (1 - pct))), progress: pct, paused: false };
+  function startArranging() {
+    ensurePanels(devices);
+    board.arranging = true;
   }
 
-  const cueLabel = (c: CueRow | undefined) => (c ? `${c.number}${c.name || c.type ? ` · ${c.name || c.type}` : ''}` : '');
+  function add() {
+    const id = addDevice || devices[0]?.config.id;
+    if (id) addPanel(devices, id, addKind);
+  }
+
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+  /** Drag a panel's title bar (move) or corner (size), snapping to the grid. */
+  function drag(e: PointerEvent, p: Panel, mode: 'move' | 'size') {
+    if (!board.arranging || !boardEl || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, select')) return;
+    e.preventDefault();
+    raise(p.id);
+    const rect = boardEl.getBoundingClientRect();
+    const cw = rect.width / COLS;
+    const ch = rect.height / ROWS;
+    const start = { x: e.clientX, y: e.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const dx = Math.round((ev.clientX - start.x) / cw);
+      const dy = Math.round((ev.clientY - start.y) / ch);
+      if (mode === 'move') {
+        p.x = clamp(start.px + dx, 0, COLS - p.w);
+        p.y = clamp(start.py + dy, 0, ROWS - p.h);
+      } else {
+        p.w = clamp(start.pw + dx, MIN_W, COLS - p.x);
+        p.h = clamp(start.ph + dy, MIN_H, ROWS - p.y);
+      }
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  }
+
+  /** Keyboard arranging: arrows move the panel, Shift+arrows resize it. */
+  function key(e: KeyboardEvent, p: Panel) {
+    if (!board.arranging) return;
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    if (e.shiftKey) {
+      p.w = clamp(p.w + d[0], MIN_W, COLS - p.x);
+      p.h = clamp(p.h + d[1], MIN_H, ROWS - p.y);
+    } else {
+      p.x = clamp(p.x + d[0], 0, COLS - p.w);
+      p.y = clamp(p.y + d[1], 0, ROWS - p.h);
+    }
+  }
+
+  /** Moving a divider in the automatic layout keeps that layout as the crew's own. */
+  function setSplit(p: Panel, v: number) {
+    const own = ensurePanels(devices).find((o) => o.id === p.id);
+    if (own) own.split = v;
+  }
+
+  const kindLabel = (k: PanelKind) => PANEL_KINDS.find((o) => o.kind === k)?.label ?? k;
 </script>
 
 <div class="stage">
   <header>
-    <span class="dot {device.status.state}"></span>
-    <span>{scope?.name ?? displayName(device)}</span>
+    <strong>Stage view</strong>
     <span class="grow"></span>
+    {#if board.arranging}
+      <span class="addbar">
+        <select bind:value={addDevice} aria-label="Device for the new panel">
+          {#each devices as d (d.config.id)}<option value={d.config.id}>{displayName(d)}</option>{/each}
+        </select>
+        <select bind:value={addKind} aria-label="What the new panel shows">
+          {#each PANEL_KINDS as k (k.kind)}<option value={k.kind} title={k.hint}>{k.label}</option>{/each}
+        </select>
+        <button onclick={add} disabled={devices.length === 0}>＋ Add panel</button>
+      </span>
+      <button onclick={resetBoard} title="One Now & next panel per device">Reset</button>
+      <button class="primary" onclick={() => (board.arranging = false)}>Done</button>
+    {:else}
+      <button onclick={startArranging} title="Move, resize, add and remove panels">Arrange</button>
+    {/if}
     <button onclick={() => (app.stageMode = false)}>Exit (Esc)</button>
   </header>
 
-  {#if device.status.state !== 'live'}
-    <div class="lost">Connection lost: showing the last known note.</div>
-  {/if}
-
-  <div class="split">
-    <section class="now" style="flex-basis:{layout.stageSplit * 100}%">
-      <div class="label">
-        Now
-        {#if active?.inferred}<span class="tag" title="Worked out from the playhead; no GO seen yet">from playhead</span>{/if}
-        {#if active?.manual}<span class="tag">picked by hand</span>{/if}
-      </div>
-
-      {#each runningCues.slice(0, MAX_SHOWN) as c (c.id)}
-        {@const t = timing(c)}
-        <div class="run" class:paused={t.paused} class:group={c.isGroup}>
-          <span class="rn">{c.number}</span>
-          <span class="rname">{c.name || c.type || ''}{t.paused ? ' (paused)' : ''}</span>
-          <span class="rtime">{t.text}</span>
-          {#if t.progress != null}<div class="bar"><div style:width="{t.progress * 100}%"></div></div>{/if}
+  <div class="board" class:arranging={board.arranging} bind:this={boardEl}>
+    {#each panels as p (p.id)}
+      {@const d = app.devices[p.deviceId]}
+      <section
+        class="panel"
+        style:left="{(p.x / COLS) * 100}%"
+        style:top="{(p.y / ROWS) * 100}%"
+        style:width="{(p.w / COLS) * 100}%"
+        style:height="{(p.h / ROWS) * 100}%"
+        aria-label="{d ? displayName(d) : 'Missing device'}: {kindLabel(p.kind)}"
+      >
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
+        <div
+          class="ptitle"
+          tabindex={board.arranging ? 0 : -1}
+          onpointerdown={(e) => drag(e, p, 'move')}
+          onkeydown={(e) => key(e, p)}
+          title={board.arranging ? 'Drag to move; arrow keys move, Shift+arrows resize' : ''}
+        >
+          {#if d}
+            <span class="dot {d.status.state}" title={d.status.state === 'live' ? 'Connected' : d.status.detail || d.status.state}></span>
+            <span class="pname">{displayName(d)}{currentScope(d) && currentScope(d)?.name !== displayName(d) ? ` · ${currentScope(d)?.name}` : ''}</span>
+          {:else}
+            <span class="pname dim">Device no longer available</span>
+          {/if}
+          {#if board.arranging}
+            <select bind:value={p.kind} aria-label="What this panel shows">
+              {#each PANEL_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
+            </select>
+            <select bind:value={p.deviceId} aria-label="Device shown">
+              {#each devices as o (o.config.id)}<option value={o.config.id}>{displayName(o)}</option>{/each}
+            </select>
+            <button class="icon" title="Remove panel" aria-label="Remove panel" onclick={() => removePanel(p.id)}>✕</button>
+          {:else}
+            <span class="kind">{kindLabel(p.kind)}</span>
+          {/if}
         </div>
-      {/each}
-      {#if runningCues.length > MAX_SHOWN}<div class="more">+{runningCues.length - MAX_SHOWN} more running</div>{/if}
-
-      <div class="note">
-        {#if current}
-          <div class="since">Note from cue {current.cueNumber}{current.cueName ? ` · ${current.cueName}` : ''}</div>
-          {#if current.title}<h1>{current.title}</h1>{/if}
-          <p>{current.body}</p>
-        {:else}
-          <p class="none">No note right now.</p>
+        {#if d && d.status.state !== 'live' && d.status.state !== 'off'}
+          <div class="lost">Connection lost: showing the last known state.</div>
         {/if}
-      </div>
-    </section>
-
-    <Splitter
-      bind:value={layout.stageSplit}
-      fraction
-      vertical={false}
-      min={0.25}
-      maxFraction={0.85}
-      reset={DEFAULT_LAYOUT.stageSplit}
-      label="Resize Now and Up next"
-    />
-
-    <section class="next" class:ready={getReady}>
-      <div class="label">
-        Up next
-        {#if getReady}<span class="ready-tag">Get ready: before the GO</span>{/if}
-      </div>
-      {#if standby}
-        <div class="standby"><span class="sb">Standby</span> <span class="rn">{standby.number}</span> {standby.name || standby.type || ''}</div>
-      {/if}
-      <div class="note">
-        {#if next}
-          {#if !nextIsStandbyCue}<div class="since">Next note at cue {cueLabel(cues.get(next.cueId)) || next.cueNumber}</div>{/if}
-          {#if next.title}<h2>{next.title}</h2>{/if}
-          <p>{next.body}</p>
-        {:else if standby}
-          <p class="none">No more notes after this.</p>
-        {:else}
-          <p class="none">Nothing on standby.</p>
+        <div class="pbody">
+          {#if d}
+            {#if p.kind === 'crew'}<StageCrew device={d} bind:split={() => p.split, (v) => setSplit(p, v)} />
+            {:else if p.kind === 'cues'}<StageCues device={d} />
+            {:else}<StageNotes device={d} />{/if}
+          {/if}
+        </div>
+        {#if board.arranging}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="resize" title="Drag to resize" onpointerdown={(e) => drag(e, p, 'size')}></div>
         {/if}
-      </div>
-    </section>
+      </section>
+    {:else}
+      <p class="empty dim">No devices yet. Add a device, then come back to Stage view.</p>
+    {/each}
   </div>
 </div>
 
 <style>
   .stage { height: 100vh; display: flex; flex-direction: column; background: #000; }
-  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; color: var(--dim); font-size: 14px; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--dim); font-size: 14px; flex-wrap: wrap; }
+  header strong { color: var(--text); font-weight: 500; }
   .grow { flex: 1; }
-  .lost { background: #5a2420; color: #ffd0cb; padding: 8px 16px; font-size: 16px; }
-  .split { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  section { min-height: 0; overflow-y: auto; padding: 2vh 5vw; display: flex; flex-direction: column; gap: 8px; }
-  .now { flex-grow: 0; flex-shrink: 0; }
-  .next { flex: 1 1 0; background: #0c0c0e; }
-  .next.ready { background: #1f1a08; box-shadow: inset 4px 0 0 var(--warn); }
-  .label { font-size: clamp(12px, 1.3vw, 16px); text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); display: flex; gap: 10px; align-items: center; }
-  .tag { font-size: 11px; border: 1px solid #3a3a3e; border-radius: 4px; padding: 0 5px; text-transform: none; letter-spacing: 0; }
-  .ready-tag { color: #000; background: var(--warn); border-radius: 4px; padding: 1px 8px; font-weight: 700; letter-spacing: 0.04em; }
-  .run { position: relative; display: flex; align-items: baseline; gap: 16px; padding: 8px 14px 12px; background: #0f1f12; border-radius: 8px; font-size: clamp(16px, 2.2vw, 30px); overflow: hidden; flex-shrink: 0; }
-  .run.group { background: #121512; opacity: 0.75; font-size: clamp(14px, 1.6vw, 22px); }
-  .run.paused { background: #2a2410; }
-  .rn { color: var(--warn); min-width: 3ch; font-variant-numeric: tabular-nums; }
-  .rname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rtime { font-variant-numeric: tabular-nums; font-weight: 600; color: #e8ffe4; }
-  .run.paused .rtime { color: #f3d9a4; }
-  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.08); }
-  .bar div { height: 100%; background: var(--live); }
-  .more { color: var(--dim); font-size: 14px; padding-left: 14px; }
-  .note { margin-top: 1vh; }
-  .since { color: var(--accent); font-size: clamp(15px, 2vw, 26px); margin-bottom: 0.8vh; }
-  h1 { font-size: clamp(30px, 5.5vw, 80px); margin: 0 0 1.5vh; line-height: 1.05; }
-  h2 { font-size: clamp(22px, 3.6vw, 52px); margin: 0 0 1vh; line-height: 1.1; color: #ddd; }
-  .now p { font-size: clamp(22px, 3.4vw, 50px); line-height: 1.3; white-space: pre-wrap; margin: 0; color: #f2f2f2; }
-  .next p { font-size: clamp(18px, 2.4vw, 34px); line-height: 1.3; white-space: pre-wrap; margin: 0; color: #cfcfcf; }
-  .none { color: #555 !important; }
-  .standby { font-size: clamp(16px, 2.2vw, 30px); color: #9fc2ff; }
-  .sb { font-size: 0.6em; text-transform: uppercase; letter-spacing: 0.08em; border: 1px solid #3c5a86; border-radius: 4px; padding: 1px 6px; vertical-align: middle; }
+  .addbar { display: flex; gap: 6px; align-items: center; }
+  .board { position: relative; flex: 1; min-height: 0; margin: 0 4px 4px; }
+  .board.arranging {
+    background-image:
+      linear-gradient(to right, #1a1a1d 1px, transparent 1px),
+      linear-gradient(to bottom, #1a1a1d 1px, transparent 1px);
+    background-size: calc(100% / 24) calc(100% / 24);
+  }
+  .panel { position: absolute; box-sizing: border-box; padding: 3px; display: flex; flex-direction: column; }
+  .panel > * { background: #050506; }
+  .ptitle { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid #222226; border-bottom: none; border-radius: 8px 8px 0 0; font-size: 13px; color: var(--dim); min-width: 0; }
+  .arranging .ptitle { cursor: move; background: #16161a; touch-action: none; color: var(--text); }
+  .arranging .ptitle:focus-visible { outline: 2px solid var(--accent); }
+  .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kind { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .ptitle select { font-size: 12px; max-width: 30%; }
+  .lost { background: #5a2420 !important; color: #ffd0cb; padding: 4px 10px; font-size: 13px; }
+  .pbody { flex: 1; min-height: 0; border: 1px solid #222226; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; }
+  .arranging .panel .pbody { border-color: #2e3440; }
+  .resize { position: absolute; right: 3px; bottom: 3px; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); border-bottom-right-radius: 8px; opacity: 0.8; }
+  .empty { padding: 40px; text-align: center; }
 </style>

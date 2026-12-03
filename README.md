@@ -10,7 +10,13 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (port 53000) and Eos (port 3037). Link-local 169.254.x.x networks are included.
-- **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew, split into **Now** (running cues with time left, and the note in effect) and **Up next** (the standby cue and the next note), with a draggable divider.
+- **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
+- **Stage view**: a board of panels covering every connected device (QLab, Eos, …). Each panel shows one device as:
+  - **Now & next**: running cues with time left and the note in effect, then the cue on standby and the next note (flagged *Get ready* when crew must act before the GO), with a draggable divider;
+  - **Cue list**: read-only, following the cue on standby, with ◆ on cues that have notes;
+  - **Notes**: all notes for the show, the current one highlighted.
+
+  Press **Arrange** to move panels (drag the title bar, or arrow keys), resize them (drag the corner, or Shift+arrows), add and remove them, or switch what a panel shows. Text scales with each panel. The arrangement is saved on each crew device, so everyone keeps their own. Until someone arranges it, there's one Now & next panel per device.
 - **Device list with groups**: put devices in groups, such as one per theatre (Group field when adding or editing a device). Groups fold shut. Hover a device for ✎ edit and ✕ remove. Discovered devices you don't want can be hidden with ✕.
 - **Arrangeable window, remembered on each device:**
   - the device list collapses to a slim strip (« or ⌘B), and its width can be dragged;

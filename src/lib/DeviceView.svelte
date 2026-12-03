@@ -77,7 +77,7 @@
       <button class="primary" onclick={() => setDeviceEnabled(device, true)}>Connect</button>
     {/if}
   {/if}
-  <button onclick={() => (app.stageMode = true)} title="Full-screen notes for the stage crew">Stage view</button>
+  <button onclick={() => (app.stageMode = true)} title="Full-screen view for the stage crew: every device, arranged as crew like">Stage view</button>
   <button class:on={layout.notesVisible} title="Show or hide Stage Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
   {#if canEdit()}<button class="icon" title="Device settings" onclick={() => editDevice(id)}>⚙</button>{/if}
 </header>
