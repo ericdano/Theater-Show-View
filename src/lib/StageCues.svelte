@@ -1,7 +1,7 @@
 <!--
   Stage view panel "Cue list" for one device: a read-only list that keeps the
-  cue on standby in view, with running cues counting down and ◆ on cues that
-  have a Stage Crew note.
+  cue on standby in view, with running cues counting down. (Notes are in the
+  Stage Crew notes panel.)
 -->
 <script lang="ts">
   import { app, CUE_COLOURS, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';
@@ -19,8 +19,6 @@
   const elapsedNow = smoothElapsed(() => qlive);
   const standby = $derived(new Set(scope ? standbyIds(device, scope.id) : []));
   const running = $derived(new Set(isQlab ? [...(qlive?.running ?? []), ...(qlive?.paused ?? [])] : elive?.active && elive.active.percent < 1 ? [elive.active.id] : []));
-  const noted = $derived(new Set(app.notes.filter((n) => n.scope === scope?.id).map((n) => n.cueId)));
-  const currentNoteCue = $derived(app.notes.find((n) => n.id === (scope ? app.active[scope.id]?.noteId : undefined))?.cueId);
 
   function time(c: CueRow): string {
     if (isQlab) {
@@ -52,7 +50,6 @@
     <div class="lname">Fired, latest first</div>
     {#each tmixHistory as c, i (c.at + ':' + i)}
       <div class="row" class:running={i === 0}>
-        <span class="mark" class:cur={currentNoteCue === c.number}>{noted.has(c.number) ? '◆' : ''}</span>
         <span class="num" style:border-left="4px solid {CUE_COLOURS[c.colour] ?? 'transparent'}" style:padding-left="4px">{c.number}</span>
         <span class="name">{c.text}</span>
         <span class="t">{clock(c.at)}</span>
@@ -66,7 +63,6 @@
     {#if scope && scope.lists.length > 1}<div class="lname">{list.name || 'Untitled list'}</div>{/if}
     {#each list.cues as c (c.id)}
       <div class="row" data-id={c.id} class:standby={standby.has(c.id)} class:running={running.has(c.id)} class:group={c.isGroup} class:off={c.armed === false}>
-        <span class="mark" class:cur={currentNoteCue === c.id}>{noted.has(c.id) ? '◆' : ''}</span>
         <span class="num">{c.number}</span>
         <span class="name" style:padding-left="{c.depth * 1.2}em">{c.name || (isQlab ? c.type : '')}</span>
         <span class="t">{time(c)}</span>
@@ -85,8 +81,6 @@
   .row.running { background: var(--running); }
   .row.group { font-weight: 600; }
   .row.off { opacity: 0.45; }
-  .mark { width: 1em; color: var(--warn); font-size: 0.8em; }
-  .mark.cur { color: var(--accent); }
   .num { min-width: 3ch; color: var(--warn); font-variant-numeric: tabular-nums; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .t { font-variant-numeric: tabular-nums; color: var(--dim); }

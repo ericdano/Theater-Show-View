@@ -7,12 +7,12 @@
 <script lang="ts">
   import { app, currentScope, displayName } from './store.svelte';
   import {
-    COLS, MIN_H, MIN_W, PANEL_KINDS, ROWS, addPanel, board, defaultPanels, ensurePanels, includeNewDevices, raise, removePanel, resetBoard,
+    COLS, MIN_H, MIN_W, PANEL_KINDS, coversDevices, ROWS, addPanel, board, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices, raise, removePanel, resetBoard,
     saveBoard, type Panel, type PanelKind,
   } from './stage.svelte';
   import StageCrew from './StageCrew.svelte';
   import StageCues from './StageCues.svelte';
-  import StageNotes from './StageNotes.svelte';
+  import StageCrewNotes from './StageCrewNotes.svelte';
 
   const devices = $derived(Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))));
   // Until crew arrange something, show one "Now & next" panel per device.
@@ -28,12 +28,14 @@
   $effect(() => {
     void JSON.stringify(board.panels);
     void board.known.length;
+    void board.notesRemoved;
     saveBoard();
   });
 
-  // Devices added after the board was arranged still show up.
+  // Devices added after the board was arranged still show up, and so does the notes panel.
   $effect(() => {
     includeNewDevices(devices);
+    ensureNotesPanel(devices);
   });
 
   /** Devices with no panel on the board, offered in Arrange mode. */
@@ -45,9 +47,27 @@
   }
 
   function add() {
+    if (coversDevices(addKind)) return addPanel(devices, '', addKind);
     const id = addDevice || devices[0]?.config.id;
     if (id) addPanel(devices, id, addKind);
   }
+
+  /** Switching a panel between a device view and the all-devices notes view. */
+  function setKind(p: Panel, k: PanelKind) {
+    p.kind = k;
+    if (!coversDevices(k) && !app.devices[p.deviceId]) p.deviceId = devices[0]?.config.id ?? '';
+  }
+
+  /** Notes panel device choice: absent `include` means every device, including later ones. */
+  function toggleInclude(p: Panel, id: string, on: boolean) {
+    const all = devices.map((d) => d.config.id);
+    const cur = new Set(p.include ?? all);
+    if (on) cur.add(id);
+    else cur.delete(id);
+    p.include = all.every((i) => cur.has(i)) ? undefined : [...cur];
+  }
+
+  const hasNotesPanel = $derived(panels.some((p) => coversDevices(p.kind)));
 
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -55,7 +75,7 @@
   /** move: title bar; w: right edge; h: bottom edge; wh: corner. */
   function drag(e: PointerEvent, p: Panel, mode: 'move' | 'w' | 'h' | 'wh') {
     if (!board.arranging || !boardEl || e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button, select')) return;
+    if ((e.target as HTMLElement).closest('button, select, input, label, summary, details')) return;
     e.preventDefault();
     raise(p.id);
     const rect = boardEl.getBoundingClientRect();
@@ -124,14 +144,19 @@
     <span class="grow"></span>
     {#if board.arranging}
       <span class="addbar">
-        <select bind:value={addDevice} aria-label="Device for the new panel">
-          {#each devices as d (d.config.id)}<option value={d.config.id}>{displayName(d)}</option>{/each}
-        </select>
         <select bind:value={addKind} aria-label="What the new panel shows">
           {#each PANEL_KINDS as k (k.kind)}<option value={k.kind} title={k.hint}>{k.label}</option>{/each}
         </select>
-        <button onclick={add} disabled={devices.length === 0}>＋ Add panel</button>
+        {#if !coversDevices(addKind)}
+          <select bind:value={addDevice} aria-label="Device for the new panel">
+            {#each devices as d (d.config.id)}<option value={d.config.id}>{displayName(d)}</option>{/each}
+          </select>
+        {/if}
+        <button onclick={add} disabled={devices.length === 0 && !coversDevices(addKind)}>＋ Add panel</button>
       </span>
+      {#if !hasNotesPanel}
+        <button class="missing" title="Add the Stage Crew notes panel" onclick={() => addPanel(devices, '', 'crewnotes')}>＋ Stage Crew notes</button>
+      {/if}
       {#each missing as d (d.config.id)}
         <button class="missing" title="Add a Now & next panel for {displayName(d)}" onclick={() => addPanel(devices, d.config.id, 'crew')}>＋ {displayName(d)}</button>
       {/each}
@@ -145,7 +170,8 @@
 
   <div class="board" class:arranging={board.arranging} bind:this={boardEl}>
     {#each panels as p (p.id)}
-      {@const d = app.devices[p.deviceId]}
+      {@const all = coversDevices(p.kind)}
+      {@const d = all ? undefined : app.devices[p.deviceId]}
       <section
         class="panel"
         class:dragging={dragging === p.id}
@@ -154,7 +180,7 @@
         style:top="{(p.y / ROWS) * 100}%"
         style:width="{(p.w / COLS) * 100}%"
         style:height="{(p.h / ROWS) * 100}%"
-        aria-label="{d ? displayName(d) : 'Missing device'}: {kindLabel(p.kind)}"
+        aria-label={all ? 'Stage Crew notes' : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
         <div
@@ -164,19 +190,39 @@
           onkeydown={(e) => key(e, p)}
           title={board.arranging ? 'Drag to move; arrow keys move, Shift+arrows resize' : ''}
         >
-          {#if d}
+          {#if all}
+            <span class="pname">Stage Crew notes{p.include ? ` · ${p.include.length} of ${devices.length} devices` : ''}</span>
+          {:else if d}
             <span class="dot {d.status.state}" title={d.status.state === 'live' ? 'Connected' : d.status.detail || d.status.state}></span>
             <span class="pname">{displayName(d)}{currentScope(d) && currentScope(d)?.name !== displayName(d) ? ` · ${currentScope(d)?.name}` : ''}</span>
           {:else}
             <span class="pname dim">Device no longer available</span>
           {/if}
           {#if board.arranging}
-            <select bind:value={p.kind} aria-label="What this panel shows">
+            <select bind:value={() => p.kind, (k) => setKind(p, k)} aria-label="What this panel shows">
               {#each PANEL_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
             </select>
-            <select bind:value={p.deviceId} aria-label="Device shown">
-              {#each devices as o (o.config.id)}<option value={o.config.id}>{displayName(o)}</option>{/each}
-            </select>
+            {#if all}
+              <select bind:value={() => p.notesMode ?? 'now', (v) => (p.notesMode = v)} aria-label="Which notes">
+                <option value="now">Now &amp; next</option>
+                <option value="all">Every note</option>
+              </select>
+              <details class="pick">
+                <summary>Devices</summary>
+                <div class="pickmenu">
+                  {#each devices as o (o.config.id)}
+                    <label>
+                      <input type="checkbox" checked={!p.include || p.include.includes(o.config.id)} onchange={(e) => toggleInclude(p, o.config.id, e.currentTarget.checked)} />
+                      {displayName(o)}
+                    </label>
+                  {/each}
+                </div>
+              </details>
+            {:else}
+              <select bind:value={p.deviceId} aria-label="Device shown">
+                {#each devices as o (o.config.id)}<option value={o.config.id}>{displayName(o)}</option>{/each}
+              </select>
+            {/if}
             <button class="icon" title="Remove panel" aria-label="Remove panel" onclick={() => removePanel(p.id)}>✕</button>
           {:else}
             <span class="kind">{kindLabel(p.kind)}</span>
@@ -186,10 +232,10 @@
           <div class="lost">Connection lost: showing the last known state.</div>
         {/if}
         <div class="pbody">
-          {#if d}
-            {#if p.kind === 'crew'}<StageCrew device={d} bind:split={() => p.split, (v) => setSplit(p, v)} />
-            {:else if p.kind === 'cues'}<StageCues device={d} />
-            {:else}<StageNotes device={d} />{/if}
+          {#if all}<StageCrewNotes panel={p} {devices} />
+          {:else if d}
+            {#if p.kind === 'cues'}<StageCues device={d} />
+            {:else}<StageCrew device={d} bind:split={() => p.split, (v) => setSplit(p, v)} />{/if}
           {/if}
         </div>
         {#if board.arranging}
@@ -215,6 +261,10 @@
   .grow { flex: 1; }
   .addbar { display: flex; gap: 6px; align-items: center; }
   .missing { border-style: dashed; }
+  .pick { position: relative; font-size: 12px; }
+  .pick summary { cursor: pointer; padding: 3px 8px; border: 1px solid #3a3a3e; border-radius: 6px; background: var(--bg3); list-style: none; }
+  .pickmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; background: #1b1b1f; border: 1px solid #3a3a3e; border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; min-width: 180px; }
+  .pickmenu label { display: flex; gap: 8px; align-items: center; white-space: nowrap; color: var(--text); font-size: 14px; }
   .board { position: relative; flex: 1; min-height: 0; margin: 0 4px 4px; }
   .board.arranging {
     background-image:

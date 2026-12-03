@@ -12,18 +12,12 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
-- **Stage view**: a board of panels covering every connected device (QLab, Eos, …). Each panel shows one device as:
-  - **Now & next**: running cues with time left and the note in effect, then the cue on standby and the next note (flagged *Get ready* when crew must act before the GO), with a draggable divider;
-  - **Cue list**: read-only, following the cue on standby, with ◆ on cues that have notes;
-  - **Notes**: all notes for the show, the current one highlighted.
+- **Stage view**: a board of panels crew arrange for themselves. Notes are kept in one place:
+  - **Now & next** (one per device): what's running with time left, the cue on standby and the cues after it. Cues only.
+  - **Cue list** (one per device): read-only, following the cue on standby.
+  - **Stage Crew notes**: the notes of every device together. *Now & next* shows a card per device with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later).
 
-  Press **Arrange** to move panels (drag the title bar, or arrow keys), resize them (drag the corner, or Shift+arrows), add and remove them, or switch what a panel shows. Text scales with each panel. The arrangement is saved on each crew device, so everyone keeps their own. Until someone arranges it, there's one Now & next panel per device.
-- **Device list with groups**: put devices in groups, such as one per theatre (Group field when adding or editing a device). Groups fold shut. Hover a device for ✎ edit and ✕ remove. Discovered devices you don't want can be hidden with ✕.
-- **Arrangeable window, remembered on each device:**
-  - the device list collapses to a slim strip (« or ⌘B), and its width can be dragged;
-  - the Stage Crew notes panel docks left, right, above or below the cues (buttons in its header), and its divider can be dragged (double-click resets it). Its size is a share of the window, so it grows and shrinks with the window;
-  - inside the notes panel, a second divider sets how much room goes to the current note versus the list of all notes;
-  - ⇧⌘N shows or hides the notes.
+  Press **Arrange** to move panels (drag the title bar, or arrow keys), resize them (drag the right edge, the bottom edge or the ◢ corner, or Shift+arrows), add and remove them, or switch what a panel shows. Text scales with each panel. The arrangement is saved on each crew device. Until someone arranges it, there's a Now & next panel per device across the top and Stage Crew notes across the bottom.
 
 ## Cue View server
 

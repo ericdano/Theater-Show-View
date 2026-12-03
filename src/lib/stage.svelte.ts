@@ -1,15 +1,25 @@
-// Stage view board: panels crew arrange for themselves. Each panel shows one
-// device in one way, and sits on a COLS x ROWS grid (positions in grid units,
+// Stage view board: panels crew arrange for themselves. Device panels show
+// cues only; Stage Crew notes from every device are gathered in the notes
+// panel. Panels sit and sits on a COLS x ROWS grid (positions in grid units,
 // so the board scales with the window). Saved on this device only.
 import type { Device } from './types';
 
-export type PanelKind = 'crew' | 'cues' | 'notes';
+/** 'notes' (one device's notes) is no longer offered; saved ones become 'crewnotes'. */
+export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes';
 
-export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string }[] = [
-  { kind: 'crew', label: 'Now & next', hint: 'Running cues with time left, the current note, the cue on standby and the next note' },
+export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDevices?: boolean }[] = [
+  { kind: 'crew', label: 'Now & next', hint: 'What is running with time left, the cue on standby and the cues after it' },
   { kind: 'cues', label: 'Cue list', hint: 'The cue list, following the cue on standby' },
-  { kind: 'notes', label: 'Notes', hint: 'All Stage Crew notes for the show, current one highlighted' },
+  {
+    kind: 'crewnotes',
+    label: 'Stage Crew notes',
+    hint: 'Stage Crew notes from every device in one place: the note in effect and the next one',
+    allDevices: true,
+  },
 ];
+
+/** Panel kinds that aren't tied to one device. */
+export const coversDevices = (k: PanelKind) => PANEL_KINDS.some((o) => o.kind === k && o.allDevices);
 
 export interface Panel {
   id: string;
@@ -23,6 +33,10 @@ export interface Panel {
   split: number;
   /** Stacking order; higher draws on top. */
   z?: number;
+  /** Crew notes panels: devices shown; absent = every device, including ones added later. */
+  include?: string[];
+  /** Crew notes panels: 'now' = current and next note per device; 'all' = every note. */
+  notesMode?: 'now' | 'all';
 }
 
 export const COLS = 24;
@@ -34,6 +48,8 @@ const KEY = 'cueview.stageBoard';
 
 interface Saved {
   panels: Panel[] | null;
+  /** The crew removed the notes panel on purpose: don't add it back. */
+  notesRemoved?: boolean;
   /** Devices the arrangement already accounts for. Any other device gets a panel automatically. */
   known: string[];
 }
@@ -41,9 +57,19 @@ interface Saved {
 function load(): Saved {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    const panels: Panel[] | null = Array.isArray(saved?.panels) ? saved.panels : null;
+    let panels: Panel[] | null = Array.isArray(saved?.panels) ? saved.panels : null;
+    if (panels) {
+      // One device's "Notes" panels became the single all-devices notes panel.
+      let converted = panels.some((p) => p.kind === 'crewnotes');
+      panels = panels.flatMap((p) => {
+        if (p.kind !== 'notes') return [p];
+        if (converted) return [];
+        converted = true;
+        return [{ ...p, kind: 'crewnotes' as const, deviceId: '' }];
+      });
+    }
     const known: string[] = Array.isArray(saved?.known) ? saved.known : (panels ?? []).map((p) => p.deviceId);
-    return { panels, known };
+    return { panels, known, notesRemoved: !!saved?.notesRemoved };
   } catch {
     return { panels: null, known: [] };
   }
@@ -58,7 +84,31 @@ function load(): Saved {
 export const board = $state<Saved & { arranging: boolean }>({ ...load(), arranging: false });
 
 export function saveBoard() {
-  localStorage.setItem(KEY, JSON.stringify({ panels: board.panels, known: board.known }));
+  localStorage.setItem(KEY, JSON.stringify({ panels: board.panels, known: board.known, notesRemoved: board.notesRemoved }));
+}
+
+/**
+ * Boards arranged before notes moved to their own panel get one, placed in
+ * free space (or across the bottom), unless the crew removed it on purpose.
+ */
+export function ensureNotesPanel(devices: Device[]) {
+  if (!board.panels || board.notesRemoved || board.panels.some((p) => coversDevices(p.kind))) return;
+  const panels = board.panels;
+  const w = 8;
+  const h = 6;
+  const spot = findSpot(panels, w, h);
+  if (!panels.some((p) => overlaps({ ...spot, w, h }, p))) {
+    addPanel(devices, '', 'crewnotes');
+    return;
+  }
+  // No room: squeeze everything into the top rows and put notes across the bottom.
+  const top = ROWS - NOTES_ROWS;
+  for (const p of panels) {
+    const y = Math.round((p.y * top) / ROWS);
+    p.h = Math.max(MIN_H, Math.round(((p.y + p.h) * top) / ROWS) - y);
+    p.y = Math.min(y, top - p.h);
+  }
+  panels.push({ id: 'notes-' + newId(), deviceId: '', kind: 'crewnotes', x: 0, y: top, w: COLS, h: NOTES_ROWS, split: 0.6 });
 }
 
 /** Give every device not yet on the board a "Now & next" panel in free space. */
@@ -74,20 +124,25 @@ export function includeNewDevices(devices: Device[]) {
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-/** One "Now & next" panel per device, side by side, full height. */
+/** Rows the notes panel takes in the default layout. */
+const NOTES_ROWS = 10;
+
+/** A "Now & next" panel per device side by side across the top, Stage Crew notes across the bottom. */
 export function defaultPanels(devices: Device[]): Panel[] {
   const n = Math.max(1, devices.length);
   const w = Math.max(MIN_W, Math.floor(COLS / n));
-  return devices.slice(0, Math.floor(COLS / MIN_W)).map((d, i) => ({
+  const top = devices.length ? ROWS - NOTES_ROWS : 0;
+  const cuePanels: Panel[] = devices.slice(0, Math.floor(COLS / MIN_W)).map((d, i) => ({
     id: `auto-${d.config.id}`, // stable, so panels aren't redrawn when devices update
     deviceId: d.config.id,
     kind: 'crew',
     x: i * w,
     y: 0,
     w: i === n - 1 ? COLS - i * w : w,
-    h: ROWS,
-    split: 0.6,
+    h: top,
+    split: 0.55,
   }));
+  return [...cuePanels, { id: 'auto-crewnotes', deviceId: '', kind: 'crewnotes', x: 0, y: top, w: COLS, h: ROWS - top, split: 0.6 }];
 }
 
 const overlaps = (a: { x: number; y: number; w: number; h: number }, b: Panel) =>
@@ -111,6 +166,7 @@ export function ensurePanels(devices: Device[]): Panel[] {
 
 export function addPanel(devices: Device[], deviceId: string, kind: PanelKind) {
   const panels = ensurePanels(devices);
+  if (coversDevices(kind)) board.notesRemoved = false;
   // Try a generous size first, then smaller ones, so it lands in free space.
   for (const [w, h] of [[12, 12], [8, 8], [MIN_W, MIN_H]] as const) {
     const spot = findSpot(panels, w, h);
@@ -124,13 +180,16 @@ export function addPanel(devices: Device[], deviceId: string, kind: PanelKind) {
 export function removePanel(id: string) {
   if (!board.panels) return;
   const i = board.panels.findIndex((p) => p.id === id);
-  if (i >= 0) board.panels.splice(i, 1);
+  if (i < 0) return;
+  const [p] = board.panels.splice(i, 1);
+  if (coversDevices(p.kind) && !board.panels.some((o) => coversDevices(o.kind))) board.notesRemoved = true;
 }
 
 /** Drop the saved arrangement and go back to one panel per device. */
 export function resetBoard() {
   board.panels = null;
   board.known = [];
+  board.notesRemoved = false;
 }
 
 /**
