@@ -193,11 +193,12 @@
           {/if}
         </div>
         {#if board.arranging}
+          <!-- Resize grips. Keyboard alternative: Shift+arrows on the title bar. -->
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <!-- svelte-ignore a11y_no_static_element_interactions (keyboard: Shift+arrows on the title bar) -->
           <div class="edge right" title="Drag to change the width" onpointerdown={(e) => drag(e, p, 'w')}></div>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="edge bottom" title="Drag to change the height" onpointerdown={(e) => drag(e, p, 'h')}></div>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="resize" title="Drag to resize" onpointerdown={(e) => drag(e, p, 'wh')}><span>◢</span></div>
         {/if}
       </section>
