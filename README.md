@@ -126,6 +126,7 @@ Set `RUST_LOG=cueview_core=trace` to log every OSC message sent and received.
 ### Test builds
 
 - **macOS**: `scripts/build-mac.sh` builds a universal app (Apple silicon and Intel) plus `cueview-server`, in `target/universal-apple-darwin/release/bundle/dmg/`.
+- **iPad / iPhone**: `scripts/build-ios.sh` (see [iOS and iPadOS](#ios-and-ipados)).
 - **Windows**: run the *Build Windows* workflow on GitHub (`gh workflow run build-windows.yml`); the installer and `cueview-server.exe` are attached to the run.
 
 On macOS the app asks for **Local Network** access on first launch. Without it, it can't find or reach devices, and connections fail with "No route to host". Turn it on in System Settings › Privacy & Security › Local Network.
@@ -144,9 +145,11 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `src-tauri/src/lib.rs` | App host: settings, standalone / client mode |
 | `src/lib/` | Svelte UI: sidebar, cue table, notes panel, stage view |
 
-### iOS
+### iOS and iPadOS
 
-`npm run tauri ios init` then `npm run tauri ios dev`. The app needs the Local Network permission. Bonjour and receiving multicast traffic on iOS also need Apple's multicast networking entitlement, which you have to request from Apple. Until then the subnet sweep and manually added devices still work.
+The iOS app is a **client only**: it connects to a Cue View server (enter its address) and never talks to QLab, Eos or TheatreMix itself. So it needs no Bonjour or multicast entitlement, only the Local Network permission, which it asks for on first launch.
+
+`scripts/build-ios.sh` builds it and installs it on a connected, paired iPad or iPhone. It signs with the team of the Apple Development certificate in your keychain; Xcode must be signed in to that account. `npm run tauri ios dev` runs it in the simulator.
 
 ## License
 
