@@ -21,6 +21,8 @@ export interface Panel {
   h: number;
   /** Crew panels: share taken by "Now" vs "Up next". */
   split: number;
+  /** Stacking order; higher draws on top. */
+  z?: number;
 }
 
 export const COLS = 24;
@@ -131,9 +133,15 @@ export function resetBoard() {
   board.known = [];
 }
 
-/** Bring a panel to the front (later panels draw on top). */
+/**
+ * Bring a panel to the front. Uses z-order rather than reordering the list:
+ * moving the element in the page mid-drag would cancel the touch or drop the
+ * mouse.
+ */
 export function raise(id: string) {
   if (!board.panels) return;
-  const i = board.panels.findIndex((p) => p.id === id);
-  if (i >= 0 && i < board.panels.length - 1) board.panels.push(...board.panels.splice(i, 1));
+  const p = board.panels.find((o) => o.id === id);
+  const top = Math.max(0, ...board.panels.map((o) => o.z ?? 0));
+  if (p && (p.z ?? 0) < top) p.z = top + 1;
+  else if (p && p.z === undefined) p.z = top + 1;
 }

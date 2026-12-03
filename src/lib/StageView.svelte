@@ -20,6 +20,8 @@
   const panels = $derived(board.panels ?? fallback);
 
   let boardEl: HTMLElement | undefined = $state();
+  /** Panel being moved or resized, for highlighting. */
+  let dragging = $state<string | null>(null);
   let addDevice = $state('');
   let addKind = $state<PanelKind>('crew');
 
@@ -59,9 +61,15 @@
     const cw = rect.width / COLS;
     const ch = rect.height / ROWS;
     const start = { x: e.clientX, y: e.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
+    const id = e.pointerId;
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(id);
+    } catch {
+      /* the window listeners below still follow the pointer */
+    }
+    dragging = p.id;
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
       const dx = Math.round((ev.clientX - start.x) / cw);
       const dy = Math.round((ev.clientY - start.y) / ch);
       if (mode === 'move') {
@@ -72,14 +80,17 @@
         p.h = clamp(start.ph + dy, MIN_H, ROWS - p.y);
       }
     };
-    const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      dragging = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
     };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
+    // On the window, so the drag can't be lost if the pointer outruns the handle.
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   /** Keyboard arranging: arrows move the panel, Shift+arrows resize it. */
@@ -136,6 +147,8 @@
       {@const d = app.devices[p.deviceId]}
       <section
         class="panel"
+        class:dragging={dragging === p.id}
+        style:z-index={p.z ?? 0}
         style:left="{(p.x / COLS) * 100}%"
         style:top="{(p.y / ROWS) * 100}%"
         style:width="{(p.w / COLS) * 100}%"
@@ -206,7 +219,10 @@
   .panel { position: absolute; box-sizing: border-box; padding: 3px; display: flex; flex-direction: column; }
   .panel > * { background: #050506; }
   .ptitle { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid #222226; border-bottom: none; border-radius: 8px 8px 0 0; font-size: 13px; color: var(--dim); min-width: 0; }
-  .arranging .ptitle { cursor: move; background: #16161a; touch-action: none; color: var(--text); }
+  .arranging .ptitle { cursor: move; background: #16161a; touch-action: none; color: var(--text); min-height: 32px; }
+  /* While arranging, touches move panels instead of scrolling or selecting text. */
+  .board.arranging { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .panel.dragging .ptitle, .panel.dragging .pbody { border-color: var(--accent); }
   .arranging .ptitle:focus-visible { outline: 2px solid var(--accent); }
   .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .kind { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
@@ -214,6 +230,10 @@
   .lost { background: #5a2420 !important; color: #ffd0cb; padding: 4px 10px; font-size: 13px; }
   .pbody { flex: 1; min-height: 0; border: 1px solid #222226; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; }
   .arranging .panel .pbody { border-color: #2e3440; }
-  .resize { position: absolute; right: 3px; bottom: 3px; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); border-bottom-right-radius: 8px; opacity: 0.8; }
+  @media (pointer: coarse) {
+    .resize { width: 40px !important; height: 40px !important; }
+    .arranging .ptitle { min-height: 44px; }
+  }
+  .resize { z-index: 2; position: absolute; right: 3px; bottom: 3px; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); border-bottom-right-radius: 8px; opacity: 0.8; }
   .empty { padding: 40px; text-align: center; }
 </style>
