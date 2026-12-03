@@ -251,6 +251,7 @@ impl Runner {
             let end = match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
                 Ok(Ok(stream)) => {
                     attempt = 0;
+                    log::info!("{} {}: connected", self.cfg.kind.label(), self.cfg.host);
                     self.session(stream).await
                 }
                 Ok(Err(e)) => SessionEnd::Lost(format!("connect failed: {e}")),
