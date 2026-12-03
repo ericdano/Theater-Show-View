@@ -52,7 +52,8 @@
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
   /** Drag a panel's title bar (move) or corner (size), snapping to the grid. */
-  function drag(e: PointerEvent, p: Panel, mode: 'move' | 'size') {
+  /** move: title bar; w: right edge; h: bottom edge; wh: corner. */
+  function drag(e: PointerEvent, p: Panel, mode: 'move' | 'w' | 'h' | 'wh') {
     if (!board.arranging || !boardEl || e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, select')) return;
     e.preventDefault();
@@ -76,8 +77,8 @@
         p.x = clamp(start.px + dx, 0, COLS - p.w);
         p.y = clamp(start.py + dy, 0, ROWS - p.h);
       } else {
-        p.w = clamp(start.pw + dx, MIN_W, COLS - p.x);
-        p.h = clamp(start.ph + dy, MIN_H, ROWS - p.y);
+        if (mode !== 'h') p.w = clamp(start.pw + dx, MIN_W, COLS - p.x);
+        if (mode !== 'w') p.h = clamp(start.ph + dy, MIN_H, ROWS - p.y);
       }
     };
     const up = (ev: PointerEvent) => {
@@ -193,7 +194,11 @@
         </div>
         {#if board.arranging}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="resize" title="Drag to resize" onpointerdown={(e) => drag(e, p, 'size')}></div>
+          <!-- svelte-ignore a11y_no_static_element_interactions (keyboard: Shift+arrows on the title bar) -->
+          <div class="edge right" title="Drag to change the width" onpointerdown={(e) => drag(e, p, 'w')}></div>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="edge bottom" title="Drag to change the height" onpointerdown={(e) => drag(e, p, 'h')}></div>
+          <div class="resize" title="Drag to resize" onpointerdown={(e) => drag(e, p, 'wh')}><span>◢</span></div>
         {/if}
       </section>
     {:else}
@@ -230,10 +235,22 @@
   .lost { background: #5a2420 !important; color: #ffd0cb; padding: 4px 10px; font-size: 13px; }
   .pbody { flex: 1; min-height: 0; border: 1px solid #222226; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; }
   .arranging .panel .pbody { border-color: #2e3440; }
+  /* Resize grips: the whole right and bottom edges, and a large corner. */
+  .edge { position: absolute; z-index: 2; touch-action: none; }
+  .edge.right { top: 40px; right: 0; bottom: 40px; width: 16px; cursor: ew-resize; }
+  .edge.bottom { left: 0; right: 40px; bottom: 0; height: 16px; cursor: ns-resize; }
+  .edge::after { content: ''; position: absolute; background: var(--accent); opacity: 0.35; border-radius: 3px; }
+  .edge.right::after { top: 50%; right: 5px; width: 4px; height: 48px; transform: translateY(-50%); }
+  .edge.bottom::after { left: 50%; bottom: 5px; height: 4px; width: 48px; transform: translateX(-50%); }
+  .edge:hover::after, .panel.dragging .edge::after { opacity: 0.9; }
+  .resize { z-index: 3; position: absolute; right: 0; bottom: 0; width: 40px; height: 40px; cursor: nwse-resize; touch-action: none; display: flex; align-items: flex-end; justify-content: flex-end; }
+  .resize span { color: var(--accent); font-size: 22px; line-height: 1; padding: 0 5px 3px 0; opacity: 0.85; }
   @media (pointer: coarse) {
-    .resize { width: 40px !important; height: 40px !important; }
     .arranging .ptitle { min-height: 44px; }
+    .edge.right { width: 32px; top: 56px; bottom: 64px; }
+    .edge.bottom { height: 32px; right: 64px; }
+    .resize { width: 64px; height: 64px; }
+    .resize span { font-size: 30px; }
   }
-  .resize { z-index: 2; position: absolute; right: 3px; bottom: 3px; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); border-bottom-right-radius: 8px; opacity: 0.8; }
   .empty { padding: 40px; text-align: center; }
 </style>
