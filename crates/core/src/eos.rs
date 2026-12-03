@@ -269,6 +269,10 @@ impl Protocol for Eos {
 }
 
 impl CueIndex for Eos {
+    fn owns(&self, scope: &str) -> bool {
+        scope == self.scope()
+    }
+
     fn locate(&self, scope: &str, cue_id: &str) -> Option<(String, usize)> {
         if scope != self.scope() {
             return None;

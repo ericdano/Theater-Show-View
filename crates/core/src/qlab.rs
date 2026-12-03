@@ -706,6 +706,10 @@ impl Protocol for Qlab {
 }
 
 impl CueIndex for Qlab {
+    fn owns(&self, scope: &str) -> bool {
+        self.ws_ref(scope).is_some()
+    }
+
     fn locate(&self, scope: &str, cue_id: &str) -> Option<(String, usize)> {
         let ws = self.ws_ref(scope)?;
         let top = ws.top_level(cue_id)?;

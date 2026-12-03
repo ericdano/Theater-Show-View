@@ -142,6 +142,9 @@ pub enum CueEvent {
 
 /// Where a cue sits in an ordered cue list, used to work out which note is in effect.
 pub trait CueIndex {
+    /// Whether this device holds the show `scope` (a QLab workspace, the Eos or
+    /// TheatreMix show). Notes in other scopes belong to other devices.
+    fn owns(&self, scope: &str) -> bool;
     /// Returns (list id, position within that list's top-level order) for a cue.
     /// Cues nested in groups report the position of their top-level ancestor.
     fn locate(&self, scope: &str, cue_id: &str) -> Option<(String, usize)>;
@@ -283,6 +286,8 @@ enum Cmd {
     Reconfigure(DeviceConfig),
     ReconnectNow,
     SetField(String, String),
+    /// Notes changed: recompute which note is in effect and next for this device's shows.
+    RefreshNotes,
 }
 
 enum SessionEnd {
@@ -324,6 +329,7 @@ impl Runner {
                         self.proto.set_field(&k, &v, &mut io);
                     }
                     Some(Cmd::ReconnectNow) => {}
+                    Some(Cmd::RefreshNotes) => self.notes.refresh_from(&*self.proto, &self.emit),
                 }
                 attempt = 0;
                 detail.clear();
@@ -386,6 +392,7 @@ impl Runner {
                             let mut io = Io::default();
                             self.proto.set_field(&k, &v, &mut io);
                         }
+                        Some(Cmd::RefreshNotes) => self.notes.refresh_from(&*self.proto, &self.emit),
                     }
                 }
             }
@@ -490,6 +497,7 @@ impl Runner {
                         self.cfg.fields.insert(k.clone(), v.clone());
                         self.proto.set_field(&k, &v, &mut pending);
                     }
+                    Some(Cmd::RefreshNotes) => self.notes.refresh_from(&*self.proto, &self.emit),
                 },
             }
         }
@@ -669,6 +677,14 @@ impl DeviceManager {
 
     pub fn reconnect(&self, id: &str) -> Result<(), String> {
         self.command(id, Cmd::ReconnectNow)
+    }
+
+    /// After notes change, have every device recompute the note in effect and
+    /// the next note (each device knows its own cue order).
+    pub fn refresh_notes(&self) {
+        for tx in self.senders.lock().unwrap().values() {
+            let _ = tx.send(Cmd::RefreshNotes);
+        }
     }
 
     fn command(&self, id: &str, cmd: Cmd) -> Result<(), String> {

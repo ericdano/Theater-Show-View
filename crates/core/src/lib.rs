@@ -213,9 +213,14 @@ impl Core {
                 spawn(self.discovery.clone().scan());
                 Ok(Value::Null)
             }
-            Request::SaveNote { note } => serde_json::to_value(self.notes.upsert(note, &emit)).map_err(|e| e.to_string()),
+            Request::SaveNote { note } => {
+                let saved = self.notes.upsert(note, &emit);
+                self.devices.refresh_notes();
+                serde_json::to_value(saved).map_err(|e| e.to_string())
+            }
             Request::DeleteNote { id } => {
                 self.notes.delete(&id, &emit);
+                self.devices.refresh_notes();
                 Ok(Value::Null)
             }
             Request::ActivateNote { scope, note_id } => {
@@ -225,6 +230,7 @@ impl Core {
             Request::ImportNotes { notes, scope, scope_name, replace } => {
                 let cues = self.cues_in_scope(&scope);
                 let sum = self.notes.import(notes, &scope, &scope_name, &cues, replace, &emit);
+                self.devices.refresh_notes();
                 serde_json::to_value(sum).map_err(|e| e.to_string())
             }
         }

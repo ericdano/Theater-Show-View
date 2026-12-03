@@ -264,8 +264,10 @@ impl Notes {
             self.emit_notes(&inner, emit);
         }
         let before = inner.active.clone();
+        // Only this device's shows: another device's cues aren't in `index`,
+        // and recomputing them here would wipe their next-note preview.
         let scopes: Vec<String> = {
-            let mut s: Vec<String> = inner.notes.iter().map(|n| n.scope.clone()).collect();
+            let mut s: Vec<String> = inner.notes.iter().map(|n| n.scope.clone()).filter(|s| index.owns(s)).collect();
             s.sort();
             s.dedup();
             s
@@ -375,6 +377,9 @@ mod tests {
         standby: Option<String>,
     }
     impl CueIndex for List {
+        fn owns(&self, scope: &str) -> bool {
+            scope == "W"
+        }
         fn locate(&self, scope: &str, cue: &str) -> Option<(String, usize)> {
             if scope != "W" {
                 return None;
@@ -452,6 +457,41 @@ mod tests {
         assert_eq!(a.note_id.as_deref(), Some("n3"));
         assert!(a.inferred);
         assert_eq!(a.next_note_id.as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn note_added_on_the_standby_cue_shows_as_next_after_refresh() {
+        let (n, e) = setup();
+        let idx = List { standby: Some("9".into()) };
+        n.delete("n9", &e);
+        n.refresh_from(&idx, &e);
+        assert_eq!(n.inner.lock().unwrap().active["W"].next_note_id, None);
+        // Add a note on the cue that's already on standby (what SaveNote does,
+        // followed by each device refreshing).
+        let mut nine = n.inner.lock().unwrap().notes[0].clone();
+        nine.id = "n9".into();
+        nine.cue_id = "9".into();
+        n.upsert(nine, &e);
+        n.refresh_from(&idx, &e);
+        assert_eq!(n.inner.lock().unwrap().active["W"].next_note_id.as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn refresh_from_one_device_leaves_other_devices_notes_alone() {
+        let (n, e) = setup();
+        // A note in another device's show, with its next-note preview set.
+        let mut other = n.inner.lock().unwrap().notes[0].clone();
+        other.id = "x10".into();
+        other.scope = "eos:Show".into();
+        other.cue_id = "1/10".into();
+        n.upsert(other, &e);
+        n.inner.lock().unwrap().active.insert(
+            "eos:Show".into(),
+            ActiveNote { next_note_id: Some("x10".into()), ..Default::default() },
+        );
+        // A refresh from the device holding scope "W" must not touch it.
+        n.refresh_from(&List { standby: Some("6".into()) }, &e);
+        assert_eq!(n.inner.lock().unwrap().active["eos:Show"].next_note_id.as_deref(), Some("x10"));
     }
 
     #[test]

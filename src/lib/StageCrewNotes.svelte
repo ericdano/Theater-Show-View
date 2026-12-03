@@ -74,9 +74,12 @@
           {/if}
           {#if r.next}
             <div class="next">
-              <span class="nl">Next · cue {r.next.cueNumber}</span>
-              {#if r.getReady}<span class="ready-tag">Get ready: before the GO</span>{/if}
-              <span class="nt">{r.next.title || r.next.body.split('\n')[0]}</span>
+              <div class="nl">
+                Up next · Cue {r.next.cueNumber || '?'}{r.next.cueName ? ` · ${r.next.cueName}` : ''}
+                {#if r.getReady}<span class="ready-tag">Get ready: before the GO</span>{/if}
+              </div>
+              {#if r.next.title}<div class="nt">{r.next.title}</div>{/if}
+              {#if r.next.body}<p class="nb">{r.next.body}</p>{/if}
             </div>
           {/if}
         </article>
@@ -98,10 +101,11 @@
   .ntitle { font-size: clamp(20px, 4.4cqw, 56px); font-weight: 600; line-height: 1.1; }
   .nbody { margin: 0; font-size: clamp(16px, 3.2cqw, 40px); line-height: 1.3; white-space: pre-wrap; color: #f0f0f0; }
   .none { color: #555; margin: 0; font-size: clamp(14px, 2.6cqw, 28px); }
-  .next { margin-top: 6px; padding-top: 6px; border-top: 1px solid #222226; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: clamp(13px, 2.2cqw, 24px); color: #cfcfcf; }
-  .nl { color: var(--warn); }
-  .nt { min-width: 0; }
-  .ready-tag { color: #000; background: var(--warn); border-radius: 4px; padding: 0 6px; font-weight: 700; font-size: 0.8em; }
+  .next { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #15140f; border: 1px solid #2e2a1c; display: flex; flex-direction: column; gap: 3px; color: #cfcfcf; }
+  .nl { color: var(--warn); font-size: clamp(12px, 2cqw, 20px); text-transform: uppercase; letter-spacing: 0.05em; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .nt { font-size: clamp(16px, 3cqw, 36px); font-weight: 600; line-height: 1.15; color: #e6e6e6; }
+  .nb { margin: 0; font-size: clamp(13px, 2.4cqw, 28px); line-height: 1.3; white-space: pre-wrap; }
+  .ready-tag { text-transform: none; letter-spacing: 0; color: #000; background: var(--warn); border-radius: 4px; padding: 0 6px; font-weight: 700; font-size: 0.8em; }
   /* Every note */
   .show { margin-bottom: 12px; }
   .n { padding: 0.45em 0.7em; margin-bottom: 6px; border-radius: 8px; background: #111; border: 1px solid transparent; font-size: clamp(13px, 2.4cqw, 22px); }

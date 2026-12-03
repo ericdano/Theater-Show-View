@@ -199,6 +199,10 @@ impl Protocol for TheatreMix {
 }
 
 impl CueIndex for TheatreMix {
+    fn owns(&self, scope: &str) -> bool {
+        scope == self.scope()
+    }
+
     /// Any numeric cue number has a place in the order, seen or not, so notes on
     /// cues that haven't fired yet still resolve correctly.
     fn locate(&self, scope: &str, cue_id: &str) -> Option<(String, usize)> {
