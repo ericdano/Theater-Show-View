@@ -30,20 +30,44 @@ export const MIN_H = 4;
 
 const KEY = 'cueview.stageBoard';
 
-function load(): Panel[] | null {
+interface Saved {
+  panels: Panel[] | null;
+  /** Devices the arrangement already accounts for. Any other device gets a panel automatically. */
+  known: string[];
+}
+
+function load(): Saved {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return Array.isArray(saved?.panels) ? saved.panels : null;
+    const panels: Panel[] | null = Array.isArray(saved?.panels) ? saved.panels : null;
+    const known: string[] = Array.isArray(saved?.known) ? saved.known : (panels ?? []).map((p) => p.deviceId);
+    return { panels, known };
   } catch {
-    return null;
+    return { panels: null, known: [] };
   }
 }
 
-/** `panels` is null until the crew member arranges something; until then a default layout is shown. */
-export const board = $state<{ panels: Panel[] | null; arranging: boolean }>({ panels: load(), arranging: false });
+/**
+ * `panels` is null until the crew member arranges something; until then one
+ * panel per device is shown. Once arranged, devices added later still get a
+ * panel (see `includeNewDevices`); only devices whose panels were removed on
+ * purpose stay off the board.
+ */
+export const board = $state<Saved & { arranging: boolean }>({ ...load(), arranging: false });
 
 export function saveBoard() {
-  localStorage.setItem(KEY, JSON.stringify({ panels: board.panels }));
+  localStorage.setItem(KEY, JSON.stringify({ panels: board.panels, known: board.known }));
+}
+
+/** Give every device not yet on the board a "Now & next" panel in free space. */
+export function includeNewDevices(devices: Device[]) {
+  if (!board.panels) return;
+  for (const d of devices) {
+    const id = d.config.id;
+    if (board.known.includes(id)) continue;
+    board.known.push(id);
+    if (!board.panels.some((p) => p.deviceId === id)) addPanel(devices, id, 'crew');
+  }
 }
 
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -76,7 +100,10 @@ function findSpot(panels: Panel[], w: number, h: number) {
 
 /** Start arranging from what is on screen (the default layout if nothing is saved yet). */
 export function ensurePanels(devices: Device[]): Panel[] {
-  if (!board.panels) board.panels = defaultPanels(devices);
+  if (!board.panels) {
+    board.panels = defaultPanels(devices);
+    board.known = devices.map((d) => d.config.id);
+  }
   return board.panels;
 }
 
@@ -101,6 +128,7 @@ export function removePanel(id: string) {
 /** Drop the saved arrangement and go back to one panel per device. */
 export function resetBoard() {
   board.panels = null;
+  board.known = [];
 }
 
 /** Bring a panel to the front (later panels draw on top). */

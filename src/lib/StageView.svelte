@@ -7,7 +7,7 @@
 <script lang="ts">
   import { app, currentScope, displayName } from './store.svelte';
   import {
-    COLS, MIN_H, MIN_W, PANEL_KINDS, ROWS, addPanel, board, defaultPanels, ensurePanels, raise, removePanel, resetBoard,
+    COLS, MIN_H, MIN_W, PANEL_KINDS, ROWS, addPanel, board, defaultPanels, ensurePanels, includeNewDevices, raise, removePanel, resetBoard,
     saveBoard, type Panel, type PanelKind,
   } from './stage.svelte';
   import StageCrew from './StageCrew.svelte';
@@ -25,8 +25,17 @@
 
   $effect(() => {
     void JSON.stringify(board.panels);
+    void board.known.length;
     saveBoard();
   });
+
+  // Devices added after the board was arranged still show up.
+  $effect(() => {
+    includeNewDevices(devices);
+  });
+
+  /** Devices with no panel on the board, offered in Arrange mode. */
+  const missing = $derived(devices.filter((d) => !panels.some((p) => p.deviceId === d.config.id)));
 
   function startArranging() {
     ensurePanels(devices);
@@ -111,6 +120,9 @@
         </select>
         <button onclick={add} disabled={devices.length === 0}>＋ Add panel</button>
       </span>
+      {#each missing as d (d.config.id)}
+        <button class="missing" title="Add a Now & next panel for {displayName(d)}" onclick={() => addPanel(devices, d.config.id, 'crew')}>＋ {displayName(d)}</button>
+      {/each}
       <button onclick={resetBoard} title="One Now & next panel per device">Reset</button>
       <button class="primary" onclick={() => (board.arranging = false)}>Done</button>
     {:else}
@@ -183,6 +195,7 @@
   header strong { color: var(--text); font-weight: 500; }
   .grow { flex: 1; }
   .addbar { display: flex; gap: 6px; align-items: center; }
+  .missing { border-style: dashed; }
   .board { position: relative; flex: 1; min-height: 0; margin: 0 4px 4px; }
   .board.arranging {
     background-image:
