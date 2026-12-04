@@ -149,6 +149,8 @@ export interface Note {
   trigger: Trigger;
   title: string;
   body: string;
+  /** Seconds into the cue when the note goes up (QLab); absent or 0 = on the GO. */
+  at?: number | null;
   updatedAt: number;
 }
 

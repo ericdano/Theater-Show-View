@@ -93,7 +93,7 @@ async fn apps_share_one_device_connection_and_notes() {
     let note = Note {
         id: String::new(), scope: "W".into(), scope_name: "Test".into(), cue_id: "a".into(),
         cue_number: "1".into(), cue_name: String::new(), trigger: Trigger::Go,
-        title: "Wagon SL".into(), body: "Clear the wagon before cue 2".into(), updated_at: 0,
+        title: "Wagon SL".into(), body: "Clear the wagon before cue 2".into(), at: None, updated_at: 0,
     };
     sm.request(Request::SaveNote { note }).await.unwrap();
     assert!(until(|| crew_log.has(|e, p| e == "notes-changed" && p["notes"][0]["title"] == "Wagon SL"), 5).await);

@@ -7,6 +7,7 @@
   import StageView from '$lib/StageView.svelte';
   import { board } from '$lib/stage.svelte';
   import NoteEditor from '$lib/NoteEditor.svelte';
+  import CsvImport from '$lib/CsvImport.svelte';
   import Settings from '$lib/Settings.svelte';
   import ConnectPanel from '$lib/ConnectPanel.svelte';
   import Splitter from '$lib/Splitter.svelte';
@@ -102,6 +103,9 @@
 {/if}
 {#if app.settingsOpen && app.status}
   <Settings />
+{/if}
+{#if app.csvImportOpen && !app.status?.clientOnly}
+  <CsvImport />
 {/if}
 {#if app.editing}
   {#key app.editing}<NoteEditor note={app.editing} />{/key}

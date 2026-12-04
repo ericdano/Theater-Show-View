@@ -10,8 +10,10 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
-- **Discovery that keeps running**: Bonjour for QLab, plus a sweep of each local subnet every minute for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Link-local 169.254.x.x networks are included.
+- **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
+  - **Timed notes (QLab)**: a note can go up a set time into its cue (say 1:23 into a song). While the cue runs, the timed note is *Up next* with a countdown; when QLab's elapsed time passes it, it goes up. Several notes can share a cue.
+  - **Load from CSV** (Mac and Windows): one note per row, `App type, Cue number, Time into the cue, Note`, e.g. `QLab,5,1:23,Fly in the drop` or `EOS,10,,Curtain needs to go fast!`. App type is QLab, EOS (or ETC, Ion, Gio) or TheatreMix; the time is for QLab and may be blank; a header row is fine. Cues are matched by number (Eos `1/10` names the list), and a preview shows what matched before anything loads. See [docs/stage-crew-notes-example.csv](docs/stage-crew-notes-example.csv).
 - **Stage view**: a board of panels crew arrange for themselves. Notes are kept in one place:
   - **Now & next** (one per device): what's running with time left, the cue on standby and the cues after it. Cues only.
   - **Cue list** (one per device): read-only, following the cue on standby.
@@ -37,7 +39,7 @@ One computer talks to the show devices, and every other Cue View app connects to
 
 - **Each console and QLab machine is contacted once**, however many apps are watching.
 - **Apps connect by the server's IP address** on TCP port 47100. Nothing relies on broadcast or Bonjour, so apps can sit on other routed subnets. Only that one port needs to be allowed through.
-- **Bonjour and the discovery sweep can be limited to chosen networks**, such as `10.98.1.0/24`, so that traffic stays on the show network. A server with two network ports can also accept apps on just one of them.
+- **Scans (Bonjour and the subnet sweep) can be limited to chosen networks**, such as `10.98.1.0/24`, so that traffic stays on the show network. A server with two network ports can also accept apps on just one of them.
 - **Notes live on the server**, so every iPad shows the same notes, and edits appear everywhere instantly.
 - **Two passcodes**: a *view* passcode for crew devices (watch only) and an *edit* passcode for SM/operators (notes and devices).
 - **Apps reconnect by themselves** if the server restarts or the network drops.

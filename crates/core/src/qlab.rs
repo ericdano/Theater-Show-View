@@ -344,7 +344,10 @@ impl Qlab {
             }
             "actionElapsed" => {
                 if let Some(v) = data.as_f64() {
-                    ws.elapsed.insert(cue_id.to_string(), v);
+                    let before = ws.elapsed.insert(cue_id.to_string(), v);
+                    if before != Some(v) {
+                        io.cue_events.push(CueEvent::Progress { scope: ws.id.clone(), cue_id: cue_id.to_string(), before, after: v });
+                    }
                     io.live_dirty = true;
                 }
             }
@@ -716,6 +719,11 @@ impl CueIndex for Qlab {
         let list = ws.cues.get(&top.list_id)?;
         let pos = list.children.iter().position(|c| c == &top.id)?;
         Some((list.id.clone(), pos))
+    }
+
+    fn elapsed(&self, scope: &str, cue_id: &str) -> Option<f64> {
+        let ws = self.ws_ref(scope)?;
+        (ws.running.contains(cue_id) || ws.paused.contains(cue_id)).then(|| ws.elapsed.get(cue_id).copied()).flatten()
     }
 
     fn standby(&self, scope: &str) -> Vec<String> {

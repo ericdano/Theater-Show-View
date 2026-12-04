@@ -138,6 +138,9 @@ pub enum CueEvent {
     Fired { scope: String, cue_id: String },
     /// The playhead / pending cue moved to this cue (or None when cleared).
     Standby { scope: String, cue_id: Option<String> },
+    /// A running cue's elapsed time moved from `before` (None: just started
+    /// being watched) to `after`, in seconds. Drives timed notes.
+    Progress { scope: String, cue_id: String, before: Option<f64>, after: f64 },
 }
 
 /// Where a cue sits in an ordered cue list, used to work out which note is in effect.
@@ -152,6 +155,11 @@ pub trait CueIndex {
     fn standby(&self, scope: &str) -> Vec<String>;
     /// Display info for a cue: (number, name).
     fn describe(&self, scope: &str, cue_id: &str) -> Option<(String, String)>;
+    /// Seconds into `cue_id` while it is running (or paused); `None` when it
+    /// isn't, or the device doesn't report elapsed time.
+    fn elapsed(&self, _scope: &str, _cue_id: &str) -> Option<f64> {
+        None
+    }
 }
 
 /// Side effects a protocol callback may produce.
@@ -448,7 +456,9 @@ impl Runner {
                     return SessionEnd::Lost(e);
                 }
             }
-            if last_emit.elapsed() >= EMIT_INTERVAL || !pending.cue_events.is_empty() {
+            // A GO or standby change goes out at once; elapsed-time progress waits its turn.
+            let urgent = pending.cue_events.iter().any(|e| !matches!(e, CueEvent::Progress { .. }));
+            if last_emit.elapsed() >= EMIT_INTERVAL || urgent {
                 self.publish(&mut pending, false);
                 last_emit = Instant::now();
             }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { activateNote, app, canEdit, currentScope, editNoteForCue, exportNotes, importNotes, notesFor, standbyIds } from './store.svelte';
+  import { activateNote, app, canEdit, currentScope, editNoteForCue, exportNotes, formatCueTime, importNotes, noteCue, notesFor, standbyIds } from './store.svelte';
   import type { Device } from './types';
   import { DEFAULT_LAYOUT, dockNotes, layout, type Dock } from './layout.svelte';
   import Splitter from './Splitter.svelte';
@@ -36,6 +36,7 @@
     {#if scope && !app.status?.clientOnly}
       <span class="file">
         {#if canEdit()}<button onclick={() => importNotes(scope)} title="Load this show's Stage Crew notes from a .cuenotes file">Load notes…</button>{/if}
+        {#if canEdit()}<button onclick={() => (app.csvImportOpen = true)} title="Load notes for QLab, EOS and TheatreMix cues from a CSV file (App type, Cue, Time, Note)">Load CSV…</button>{/if}
         <button onclick={() => exportNotes(scope)} disabled={notes.length === 0} title={notes.length === 0 ? 'No notes to save yet' : "Save this show's Stage Crew notes to a .cuenotes file"}>Save notes…</button>
       </span>
     {/if}
@@ -58,7 +59,7 @@
         {#if active?.manual}<span class="tag">picked by hand</span>{/if}
       </div>
       {#if current}
-        <div class="cue">Since cue {current.cueNumber} {current.cueName ? `· ${current.cueName}` : ''}</div>
+        <div class="cue">Since {noteCue(current)} {current.cueName ? `· ${current.cueName}` : ''}</div>
         {#if current.title}<h2>{current.title}</h2>{/if}
         <p class="body">{current.body}</p>
       {:else}
@@ -68,7 +69,7 @@
     {#if next}
       <section class="next">
         <div class="label">
-          Next at cue {next.cueNumber}
+          Next at {noteCue(next).replace('Cue', 'cue')}
           {#if next.trigger === 'standby' && standbyCue?.id === next.cueId}<span class="tag ready">get ready: before the GO</span>{/if}
         </div>
         <div>{next.title || next.body.split('\n')[0]}</div>
@@ -90,7 +91,7 @@
       {#each notes as n (n.id)}
         <li class:on={n.id === current?.id}>
           <button class="show" title={canEdit() ? 'Show this note now' : ''} disabled={!canEdit()} onclick={() => activateNote(scope.id, n.id)}>
-            <span class="q">{n.cueNumber || '?'}</span>
+            <span class="q">{n.cueNumber || '?'}{#if n.at}<small> +{formatCueTime(n.at)}</small>{/if}</span>
             <span class="t">{n.title || n.body.split('\n')[0] || '(empty: clears the note)'}</span>
             {#if n.trigger === 'standby'}<span class="tag">standby</span>{/if}
           </button>

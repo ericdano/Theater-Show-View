@@ -7,9 +7,9 @@
   - Every note: all notes, grouped by show, the current one highlighted.
 -->
 <script lang="ts">
-  import { app, currentScope, displayName, kindLabel, notesFor, standbyIds } from './store.svelte';
+  import { app, currentScope, displayName, formatCueTime, kindLabel, noteCue, notesFor, standbyIds } from './store.svelte';
   import type { Panel } from './stage.svelte';
-  import type { Device } from './types';
+  import type { Device, Note, QlabLive } from './types';
 
   let { panel, devices }: { panel: Panel; devices: Device[] } = $props();
 
@@ -29,6 +29,13 @@
       })
       .filter((r) => r.notes.length > 0),
   );
+
+  /** Seconds until a timed note goes up, while its cue is running (QLab). */
+  function untilDue(d: Device, n: Note): number | null {
+    if (!n.at || d.config.kind !== 'qlab') return null;
+    const el = (d.live as QlabLive | null)?.workspaces?.[n.scope]?.elapsed?.[n.cueId];
+    return el == null ? null : Math.max(0, n.at - el);
+  }
 
   let body: HTMLElement | undefined = $state();
   // "Every note": keep each show's current note in view.
@@ -51,7 +58,7 @@
         {#each r.notes as n (n.id)}
           <div class="n" data-id={n.id} class:cur={n.id === r.active?.noteId} class:nxt={n.id === r.active?.nextNoteId}>
             <div class="q">
-              Cue {n.cueNumber || '?'}
+              {noteCue(n)}
               {#if n.id === r.active?.noteId}<span class="tag now">now</span>{:else if n.id === r.active?.nextNoteId}<span class="tag">next</span>{/if}
               {#if n.trigger === 'standby'}<span class="tag">before the GO</span>{/if}
             </div>
@@ -67,17 +74,19 @@
         <article class:ready={r.getReady}>
           <h3><span class="dot {r.d.status.state}"></span> {r.scope?.name || displayName(r.d)} <span class="kind">{kindLabel(r.d.config.kind)}</span></h3>
           {#if r.current}
-            <div class="since">Cue {r.current.cueNumber}{r.current.cueName ? ` · ${r.current.cueName}` : ''}{r.active?.inferred ? ' · from playhead' : ''}</div>
+            <div class="since">{noteCue(r.current)}{r.current.cueName ? ` · ${r.current.cueName}` : ''}{r.active?.inferred ? ' · from playhead' : ''}</div>
             {#if r.current.title}<div class="ntitle">{r.current.title}</div>{/if}
             {#if r.current.body}<p class="nbody">{r.current.body}</p>{/if}
           {:else}
             <p class="none">No note right now.</p>
           {/if}
           {#if r.next}
+            {@const due = untilDue(r.d, r.next)}
             <div class="next">
               <div class="nl">
-                Up next · Cue {r.next.cueNumber || '?'}{r.next.cueName ? ` · ${r.next.cueName}` : ''}
-                {#if r.getReady}<span class="ready-tag">Get ready: before the GO</span>
+                Up next · {noteCue(r.next)}{r.next.cueName ? ` · ${r.next.cueName}` : ''}
+                {#if due != null}<span class="go-tag">in {formatCueTime(due) || '0:00'}</span>
+                {:else if r.getReady}<span class="ready-tag">Get ready: before the GO</span>
                 {:else if r.onStandby}<span class="go-tag">Next GO</span>{/if}
               </div>
               {#if r.next.title}<div class="nt">{r.next.title}</div>{/if}

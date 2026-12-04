@@ -24,6 +24,8 @@ export const app = $state({
   /** Mode, sharing and server connection, from the Rust side. */
   status: null as AppStatus | null,
   settingsOpen: false,
+  /** The "Load notes from CSV" window. */
+  csvImportOpen: false,
   /** Device whose settings form is open. */
   editingDeviceId: null as string | null,
 });
@@ -184,6 +186,18 @@ export async function saveNote(note: Note) {
   return call<Note>('save_note', { note });
 }
 export const deleteNote = (id: string) => call('delete_note', { id });
+
+export interface ImportResult {
+  imported: number;
+  byNumber: number;
+  unmatched: string[];
+  skipped: number;
+  removed: number;
+}
+
+/** Load notes into a show, matching each to a cue by id, then by cue number. */
+export const importNotesRequest = (notes: Note[], scope: Scope, replace: boolean) =>
+  call<ImportResult>('import_notes', { notes, scope: scope.id, scopeName: scope.name, replace });
 export const activateNote = (scope: string, noteId: string | null) =>
   call('activate_note', { scope, noteId });
 
@@ -236,8 +250,18 @@ export function notesFor(scope: Scope): Note[] {
   const notes = app.notes.filter((n) => n.scope === scope.id);
   // TheatreMix only knows cues that have fired: order its notes by cue number.
   if (scope.id.startsWith('tmix:')) return notes.sort((a, b) => cueNum(a.cueNumber) - cueNum(b.cueNumber));
-  return notes.sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9));
+  // Notes on one cue: untimed first, then by time into the cue.
+  return notes.sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9) || (a.at ?? 0) - (b.at ?? 0));
 }
+
+/** Timed notes are for QLab, the one device that reports how far into a cue it is. */
+export const scopeHasTimes = (scopeId: string) => !scopeId.startsWith('eos:') && !scopeId.startsWith('tmix:');
+
+export { formatCueTime, parseCueTime } from './cueTime';
+import { formatCueTime } from './cueTime';
+
+/** "Cue 5", or "Cue 5 · 1:23 in" for a timed note. */
+export const noteCue = (n: Note) => `Cue ${n.cueNumber || '?'}${n.at ? ` · ${formatCueTime(n.at)} in` : ''}`;
 
 const cueNum = (n: string) => {
   const v = parseFloat(n);
@@ -274,7 +298,8 @@ export function formatTime(secs: number | undefined | null): string {
 
 /** Open the editor on the note for this cue, or a new note bound to it. */
 export function editNoteForCue(scope: Scope, cue: CueRow) {
-  const existing = app.notes.find((n) => n.scope === scope.id && n.cueId === cue.id);
+  const onCue = app.notes.filter((n) => n.scope === scope.id && n.cueId === cue.id);
+  const existing = onCue.find((n) => !n.at) ?? onCue[0];
   app.editing = existing
     ? { ...existing }
     : {

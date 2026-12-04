@@ -15,6 +15,10 @@
 //!   for the cue that is running.
 //! * When Cue View connects mid-show and nothing has fired yet, the note is
 //!   inferred from the playhead (marked `inferred`).
+//! * A note can be **timed**: `at` seconds into its cue (QLab, which reports
+//!   elapsed time). It goes up when the running cue's elapsed time passes
+//!   `at`, and while that is still ahead it is the next note. Notes on one cue
+//!   are ordered by time, an untimed note first.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -54,8 +58,27 @@ pub struct Note {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// Seconds into the cue when this note goes up; `None` (or 0) = on the GO.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
     #[serde(default)]
     pub updated_at: u64,
+}
+
+impl Note {
+    /// Seconds into the cue: 0 for an untimed note.
+    pub fn at(&self) -> f64 {
+        self.at.filter(|t| t.is_finite() && *t > 0.0).unwrap_or(0.0)
+    }
+
+    pub fn timed(&self) -> bool {
+        self.at() > 0.0
+    }
+
+    /// Order of notes in a list: cue position, then time into the cue.
+    fn key(&self, pos: usize) -> (usize, u64) {
+        (pos, (self.at() * 1000.0).round() as u64)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -184,13 +207,17 @@ impl Notes {
             {
                 (n.cue_id, n.cue_number, n.cue_name) = (id.clone(), num.clone(), name.clone());
                 sum.by_number += 1;
+            } else if scope.starts_with("tmix:") && n.cue_number.trim().parse::<f64>().is_ok() {
+                // TheatreMix only knows cues it has seen fire; a cue number is enough.
+                n.cue_number = n.cue_number.trim().to_string();
+                n.cue_id = n.cue_number.clone();
             } else {
                 sum.unmatched.push(if n.cue_number.is_empty() { n.title.clone() } else { n.cue_number.clone() });
             }
             n.scope = scope.to_string();
             n.scope_name = scope_name.to_string();
             let dup = inner.notes.iter().any(|m| {
-                m.scope == n.scope && m.cue_id == n.cue_id && m.title == n.title && m.body == n.body && m.trigger == n.trigger
+                m.scope == n.scope && m.cue_id == n.cue_id && m.title == n.title && m.body == n.body && m.trigger == n.trigger && m.at() == n.at()
             });
             if dup {
                 sum.skipped += 1;
@@ -235,9 +262,27 @@ impl Notes {
                 }
                 // Standby only moves the "up next" preview (update_derived).
                 CueEvent::Standby { .. } => {}
+                CueEvent::Progress { scope, cue_id, before, after } => {
+                    // The last timed note on this cue whose time was just passed.
+                    let from = before.unwrap_or(0.0);
+                    let due = inner
+                        .notes
+                        .iter()
+                        .filter(|n| n.scope == *scope && n.cue_id == *cue_id && n.timed())
+                        .filter(|n| n.at() > from && n.at() <= *after)
+                        .max_by(|a, b| a.at().total_cmp(&b.at()))
+                        .map(|n| n.id.clone());
+                    if let Some(id) = due {
+                        let a = inner.active.entry(scope.clone()).or_default();
+                        a.note_id = Some(id);
+                        a.cue_id = Some(cue_id.clone());
+                        a.inferred = false;
+                        a.manual = false;
+                    }
+                }
             }
             let scope = match e {
-                CueEvent::Fired { scope, .. } | CueEvent::Standby { scope, .. } => scope,
+                CueEvent::Fired { scope, .. } | CueEvent::Standby { scope, .. } | CueEvent::Progress { scope, .. } => scope,
             };
             update_derived(&mut inner, scope, index);
         }
@@ -281,23 +326,28 @@ impl Notes {
     }
 }
 
-/// Which GO note is in effect after `cue_id` fires. `None` = no change
-/// (the cue is not in a list that has notes); `Some(None)` = no note.
-/// The note in effect after `cue_id` fires: the latest note at or before it in
-/// its list. `None` when that list has no notes (leave the current note alone).
+/// The note in effect after `cue_id` fires: the cue's own untimed note, or
+/// else the latest note before it in its list (a timed note on this cue isn't
+/// due yet). `None` when that list has no notes (leave the current note alone);
+/// `Some(None)` = no note.
 fn resolve_fired(notes: &[Note], scope: &str, cue_id: &str, index: &dyn CueIndex) -> Option<Option<String>> {
-    let go = || notes.iter().filter(|n| n.scope == scope);
-    if let Some(n) = go().find(|n| n.cue_id == cue_id) {
+    let in_scope = || notes.iter().filter(|n| n.scope == scope);
+    if let Some(n) = in_scope().find(|n| n.cue_id == cue_id && !n.timed()) {
         return Some(Some(n.id.clone()));
     }
     let (list, pos) = index.locate(scope, cue_id)?;
-    let mut in_list = go().filter_map(|n| index.locate(scope, &n.cue_id).filter(|(l, _)| *l == list).map(|(_, p)| (p, n)));
     let mut any = false;
-    let mut best: Option<(usize, &Note)> = None;
-    for (p, n) in in_list.by_ref() {
+    let mut best: Option<((usize, u64), &Note)> = None;
+    for n in in_scope() {
+        let Some((l, p)) = index.locate(scope, &n.cue_id) else { continue };
+        if l != list {
+            continue;
+        }
         any = true;
-        if p <= pos && best.is_none_or(|(bp, _)| p >= bp) {
-            best = Some((p, n));
+        // Notes on this cue (or a cue inside it) are due later, if timed.
+        let due = p < pos || (p == pos && !n.timed() && n.cue_id != cue_id);
+        if due && best.is_none_or(|(bk, _)| n.key(p) >= bk) {
+            best = Some((n.key(p), n));
         }
     }
     if !any {
@@ -320,21 +370,21 @@ fn update_derived(inner: &mut Inner, scope: &str, index: &dyn CueIndex) {
         .collect();
 
     // Next note: first note at/after the standby cue in the same list.
-    let mut next: Option<(usize, String)> = None;
+    let mut next: Option<((usize, u64), String)> = None;
     for (list, pos) in &positions {
         for (n, l, p) in &located {
-            if l == list && p >= pos && next.as_ref().is_none_or(|(bp, _)| p < bp) {
-                next = Some((*p, n.id.clone()));
+            if l == list && p >= pos && next.as_ref().is_none_or(|(bk, _)| n.key(*p) < *bk) {
+                next = Some((n.key(*p), n.id.clone()));
             }
         }
     }
 
     // Inference: latest note strictly before the standby cue.
-    let mut inferred: Option<(usize, String)> = None;
+    let mut inferred: Option<((usize, u64), String)> = None;
     for (list, pos) in &positions {
         for (n, l, p) in &located {
-            if l == list && p < pos && inferred.as_ref().is_none_or(|(bp, _)| p >= bp) {
-                inferred = Some((*p, n.id.clone()));
+            if l == list && p < pos && inferred.as_ref().is_none_or(|(bk, _)| n.key(*p) >= *bk) {
+                inferred = Some((n.key(*p), n.id.clone()));
             }
         }
     }
@@ -345,10 +395,21 @@ fn update_derived(inner: &mut Inner, scope: &str, index: &dyn CueIndex) {
         && let Some((list, pos)) = inner.active.get(scope).and_then(|a| a.cue_id.as_ref()).and_then(|c| index.locate(scope, c))
     {
         for (n, l, p) in &located {
-            if *l == list && *p > pos && next.as_ref().is_none_or(|(bp, _)| p < bp) {
-                next = Some((*p, n.id.clone()));
+            if *l == list && *p > pos && next.as_ref().is_none_or(|(bk, _)| n.key(*p) < *bk) {
+                next = Some((n.key(*p), n.id.clone()));
             }
         }
+    }
+
+    // A timed note on a running cue, still ahead, comes before anything on standby.
+    let pending = inner
+        .notes
+        .iter()
+        .filter(|n| n.scope == scope && n.timed())
+        .filter_map(|n| index.elapsed(scope, &n.cue_id).filter(|e| *e < n.at()).map(|e| (n.at() - e, n)))
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((_, n)) = pending {
+        next = Some(((0, 0), n.id.clone()));
     }
 
     let had_note_entry = inner.active.contains_key(scope);
@@ -398,6 +459,88 @@ mod tests {
         }
     }
 
+    /// `List`, with one cue running for `elapsed` seconds.
+    struct Running {
+        list: List,
+        cue: String,
+        elapsed: f64,
+    }
+    impl CueIndex for Running {
+        fn owns(&self, scope: &str) -> bool {
+            self.list.owns(scope)
+        }
+        fn locate(&self, scope: &str, cue: &str) -> Option<(String, usize)> {
+            self.list.locate(scope, cue)
+        }
+        fn standby(&self, scope: &str) -> Vec<String> {
+            self.list.standby(scope)
+        }
+        fn describe(&self, scope: &str, cue: &str) -> Option<(String, String)> {
+            self.list.describe(scope, cue)
+        }
+        fn elapsed(&self, _: &str, cue: &str) -> Option<f64> {
+            (cue == self.cue).then_some(self.elapsed)
+        }
+    }
+
+    /// Add a note on cue 3 at `at` seconds in.
+    fn timed(n: &Notes, e: &Arc<dyn Emit>, id: &str, at: f64) {
+        let mut t = n.inner.lock().unwrap().notes[0].clone();
+        t.id = id.into();
+        t.at = Some(at);
+        n.upsert(t, e);
+    }
+
+    fn progress(n: &Notes, e: &Arc<dyn Emit>, idx: &Running, before: Option<f64>) -> ActiveNote {
+        let ev = CueEvent::Progress { scope: "W".into(), cue_id: idx.cue.clone(), before, after: idx.elapsed };
+        n.on_cue_events(&[ev], idx, e);
+        n.inner.lock().unwrap().active["W"].clone()
+    }
+
+    #[test]
+    fn timed_note_goes_up_when_the_cue_reaches_its_time() {
+        let (n, e) = setup();
+        timed(&n, &e, "t3", 83.0);
+        let list = List { standby: Some("4".into()) };
+        // GO on cue 3: its untimed note, not the one 1:23 in.
+        assert_eq!(fire(&n, &e, &list, "3").as_deref(), Some("n3"));
+        // Running, before 1:23: the timed note is up next, ahead of cue 9's.
+        let at = |elapsed| Running { list: List { standby: Some("4".into()) }, cue: "3".into(), elapsed };
+        let a = progress(&n, &e, &at(10.0), None);
+        assert_eq!((a.note_id.as_deref(), a.next_note_id.as_deref()), (Some("n3"), Some("t3")));
+        // Passes 1:23: it goes up, and cue 9's note is next.
+        let a = progress(&n, &e, &at(83.2), Some(83.0 - 0.1));
+        assert_eq!((a.note_id.as_deref(), a.next_note_id.as_deref()), (Some("t3"), Some("n9")));
+        // It holds until the next note's cue.
+        assert_eq!(fire(&n, &e, &list, "5").as_deref(), Some("t3"));
+        assert_eq!(fire(&n, &e, &list, "9").as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn go_on_a_cue_with_only_timed_notes_keeps_the_earlier_note() {
+        let (n, e) = setup();
+        let mut t = n.inner.lock().unwrap().notes[1].clone(); // the note on cue 9...
+        t.at = Some(30.0); // ...is 30 s into it
+        n.upsert(t, &e);
+        let list = List { standby: None };
+        assert_eq!(fire(&n, &e, &list, "3").as_deref(), Some("n3"));
+        assert_eq!(fire(&n, &e, &list, "9").as_deref(), Some("n3"));
+        let a = progress(&n, &e, &Running { list, cue: "9".into(), elapsed: 31.0 }, Some(29.9));
+        assert_eq!(a.note_id.as_deref(), Some("n9"));
+    }
+
+    #[test]
+    fn jumping_past_several_times_shows_the_latest() {
+        let (n, e) = setup();
+        timed(&n, &e, "t10", 10.0);
+        timed(&n, &e, "t20", 20.0);
+        let list = List { standby: None };
+        fire(&n, &e, &list, "3");
+        // First elapsed report arrives 25 s in (e.g. Cue View connected mid-cue).
+        let a = progress(&n, &e, &Running { list, cue: "3".into(), elapsed: 25.0 }, None);
+        assert_eq!(a.note_id.as_deref(), Some("t20"));
+    }
+
     struct Null;
     impl Emit for Null {
         fn emit(&self, _: &str, _: serde_json::Value) {}
@@ -418,6 +561,7 @@ mod tests {
                     trigger: Trigger::Go,
                     title: format!("note {cue}"),
                     body: String::new(),
+                    at: None,
                     updated_at: 0,
                 },
                 &emit,
