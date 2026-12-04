@@ -1,13 +1,15 @@
-//! Device discovery, running continuously in the background.
+//! Device discovery, run on demand ("Scan for devices"), never in the background.
 //!
-//! * Bonjour (`_qlab._tcp`) via `mdns-sd`, listening on every interface for the
-//!   life of the app, so QLab machines appear whenever they announce.
-//! * A TCP probe sweep of every local IPv4 subnet for QLab (53000) and Eos (3037),
-//!   repeated every minute and on demand. Each candidate is checked by speaking
-//!   the real protocol, so only genuine devices are listed.
+//! A scan does both, at once:
+//! * Bonjour (`_qlab._tcp`) via `mdns-sd`, listening for a few seconds on every
+//!   interface for QLab machines announcing themselves.
+//! * A probe sweep of every local IPv4 subnet for QLab (53000/TCP), Eos
+//!   (3037/TCP) and TheatreMix (32000/UDP). Each candidate is checked by
+//!   speaking the real protocol, so only genuine devices are listed.
 //!
-//! The old app searched once, for 10 seconds, and skipped link-local (169.254.x.x)
-//! networks entirely, which is often how a console is cabled directly to a laptop.
+//! What was found stays listed until the app restarts. Link-local
+//! (169.254.x.x) networks are included: that's often how a console is cabled
+//! directly to a laptop.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -26,7 +28,8 @@ use crate::device::DeviceKind;
 use crate::net::Net;
 use crate::osc::{SlipDecoder, arg_str, msg, slip_encode};
 
-const SCAN_EVERY: Duration = Duration::from_secs(60);
+/// How long a scan listens for Bonjour announcements.
+const BONJOUR_FOR: Duration = Duration::from_secs(8);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(600);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(1500);
 const CONCURRENCY: usize = 256;
@@ -50,18 +53,21 @@ pub struct Discovery {
     mdns_names: Mutex<HashMap<String, (DeviceKind, String)>>,
     scanning: AtomicBool,
     stopped: AtomicBool,
+    /// Scans allowed at all (off in client mode, or with --no-discovery).
+    enabled: bool,
     emit: Arc<dyn Emit>,
     /// When non-empty, discovery only looks inside these networks.
     networks: Vec<Net>,
 }
 
 impl Discovery {
-    pub fn new(emit: Arc<dyn Emit>, networks: Vec<Net>) -> Arc<Self> {
+    pub fn new(emit: Arc<dyn Emit>, networks: Vec<Net>, enabled: bool) -> Arc<Self> {
         Arc::new(Self {
             found: Mutex::default(),
             mdns_names: Mutex::default(),
             scanning: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
+            enabled,
             emit,
             networks,
         })
@@ -108,27 +114,13 @@ impl Discovery {
         self.publish();
     }
 
-    pub fn start(self: &Arc<Self>) {
-        let me = self.clone();
-        std::thread::Builder::new()
-            .name("mdns".into())
-            .spawn(move || me.run_mdns())
-            .ok();
-        let me = self.clone();
-        crate::spawn(async move {
-            while !me.stopped.load(Ordering::Relaxed) {
-                me.clone().scan().await;
-                tokio::time::sleep(SCAN_EVERY).await;
-            }
-        });
-    }
-
-    /// Stop Bonjour browsing and the periodic sweep.
+    /// Stop any scan in progress and refuse new ones (used when switching modes).
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::Relaxed);
     }
 
-    fn run_mdns(&self) {
+    /// Listen for QLab's Bonjour announcements until `until` (or a stop).
+    fn run_mdns(&self, until: std::time::Instant) {
         let daemon = match mdns_sd::ServiceDaemon::new() {
             Ok(d) => d,
             Err(e) => {
@@ -153,7 +145,7 @@ impl Discovery {
             }
         };
         loop {
-            if self.stopped.load(Ordering::Relaxed) {
+            if self.stopped.load(Ordering::Relaxed) || std::time::Instant::now() >= until {
                 let _ = daemon.shutdown();
                 return;
             }
@@ -197,12 +189,16 @@ impl Discovery {
         }
     }
 
-    /// Sweep all local subnets once. Concurrent calls are ignored.
+    /// Scan once: Bonjour and a sweep of all local subnets, side by side.
+    /// Calls while a scan is running are ignored.
     pub async fn scan(self: Arc<Self>) {
-        if self.scanning.swap(true, Ordering::SeqCst) {
+        if !self.enabled || self.stopped.load(Ordering::Relaxed) || self.scanning.swap(true, Ordering::SeqCst) {
             return;
         }
         self.publish();
+        let me = self.clone();
+        let until = std::time::Instant::now() + BONJOUR_FOR;
+        let bonjour = tokio::task::spawn_blocking(move || me.run_mdns(until));
         let targets = sweep_targets(&self.networks);
         log::info!("discovery: probing {} addresses", targets.len());
         let me = self.clone();
@@ -223,6 +219,7 @@ impl Discovery {
             let port = DeviceKind::Theatremix.default_port();
             self.add(Found { kind: DeviceKind::Theatremix, name, host: ip.to_string(), port, via: "scan" });
         }
+        let _ = bonjour.await;
         self.scanning.store(false, Ordering::SeqCst);
         self.publish();
     }

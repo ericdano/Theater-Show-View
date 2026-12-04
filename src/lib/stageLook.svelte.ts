@@ -1,0 +1,132 @@
+// Stage view display settings: colours and text size, chosen by each crew
+// member for their own screen and saved on this device only.
+
+export interface Colours {
+  /** Behind the panels. */
+  bg: string;
+  /** Panel background. */
+  panel: string;
+  /** Main text: cue names. */
+  text: string;
+  /** Labels and times. */
+  dim: string;
+  /** Cue numbers. */
+  num: string;
+  /** Highlights: the note in effect, the standby cue. */
+  accent: string;
+  /** Background of a running cue. */
+  running: string;
+  /** Stage Crew note text. */
+  note: string;
+}
+
+export const COLOUR_LABELS: { key: keyof Colours; label: string }[] = [
+  { key: 'bg', label: 'Background' },
+  { key: 'panel', label: 'Panels' },
+  { key: 'text', label: 'Text' },
+  { key: 'dim', label: 'Labels and times' },
+  { key: 'num', label: 'Cue numbers' },
+  { key: 'accent', label: 'Highlight' },
+  { key: 'running', label: 'Running cue' },
+  { key: 'note', label: 'Note text' },
+];
+
+export const PRESETS: { id: string; label: string; colours: Colours }[] = [
+  {
+    id: 'dark',
+    label: 'Dark',
+    colours: { bg: '#000000', panel: '#050506', text: '#dcdcdc', dim: '#8a888c', num: '#e6b13c', accent: '#4a9eff', running: '#0f2a14', note: '#f0f0f0' },
+  },
+  {
+    id: 'contrast',
+    label: 'High contrast',
+    colours: { bg: '#000000', panel: '#000000', text: '#ffffff', dim: '#cfcfcf', num: '#ffd400', accent: '#3fb0ff', running: '#0b5a1a', note: '#ffffff' },
+  },
+  {
+    id: 'red',
+    label: 'Backstage red',
+    colours: { bg: '#000000', panel: '#000000', text: '#e0302a', dim: '#8c2420', num: '#ff5a36', accent: '#ff2d2d', running: '#3a0b08', note: '#f0443a' },
+  },
+  {
+    id: 'blue',
+    label: 'Backstage blue',
+    colours: { bg: '#000000', panel: '#02030a', text: '#7fa4ff', dim: '#4a5f94', num: '#9fc0ff', accent: '#5b8cff', running: '#0b1a3e', note: '#a9c2ff' },
+  },
+  {
+    id: 'light',
+    label: 'Light',
+    colours: { bg: '#d9d9de', panel: '#ffffff', text: '#141414', dim: '#5a5a60', num: '#a35a00', accent: '#0a63d1', running: '#cdeccf', note: '#141414' },
+  },
+];
+
+export interface Look {
+  /** A preset id, or 'custom' once a colour has been changed. */
+  preset: string;
+  colours: Colours;
+  /** Text size, 1 = as designed. */
+  scale: number;
+}
+
+const KEY = 'cueview.stageLook';
+
+const isColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+
+function load(): Look {
+  const base: Look = { preset: 'dark', colours: { ...PRESETS[0].colours }, scale: 1 };
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (!s) return base;
+    const colours = { ...base.colours };
+    for (const { key } of COLOUR_LABELS) if (isColour(s.colours?.[key])) colours[key] = s.colours[key];
+    const scale = typeof s.scale === 'number' && s.scale >= 0.6 && s.scale <= 2 ? s.scale : 1;
+    return { preset: typeof s.preset === 'string' ? s.preset : 'custom', colours, scale };
+  } catch {
+    return base;
+  }
+}
+
+export const look = $state<Look>(load());
+
+export function saveLook() {
+  localStorage.setItem(KEY, JSON.stringify(look));
+}
+
+export function usePreset(id: string) {
+  const p = PRESETS.find((o) => o.id === id);
+  if (!p) return;
+  look.preset = id;
+  look.colours = { ...p.colours };
+}
+
+export function setColour(key: keyof Colours, value: string) {
+  look.colours[key] = value;
+  look.preset = 'custom';
+}
+
+export function resetLook() {
+  usePreset('dark');
+  look.scale = 1;
+}
+
+/**
+ * The CSS custom properties for the board. The app-wide names (--text,
+ * --warn, ...) are overridden inside the board, so the panels follow along;
+ * the --s-* ones are Stage view's own.
+ */
+export function lookStyle(l: Look): string {
+  const c = l.colours;
+  return [
+    `--s-bg:${c.bg}`,
+    `--s-panel:${c.panel}`,
+    `--text:${c.text}`,
+    `--dim:${c.dim}`,
+    `--warn:${c.num}`,
+    `--accent:${c.accent}`,
+    `--running:${c.running}`,
+    `--playhead:color-mix(in srgb, ${c.accent} 22%, ${c.panel})`,
+    `--s-note:${c.note}`,
+    `--s-card:color-mix(in srgb, ${c.text} 5%, ${c.panel})`,
+    `--s-line:color-mix(in srgb, ${c.text} 14%, ${c.panel})`,
+    `--s-scale:${l.scale}`,
+  ].join(';');
+}

@@ -1,7 +1,8 @@
 <!--
   Stage view panel "Now & next" for one device: cues only (notes live in the
   "Stage Crew notes" panel). Above a draggable divider, what is running with
-  time left; below it, the cue on standby and the cues after it.
+  time left; below it, the cue on standby and the cues after it (five in
+  all unless the panel says otherwise).
 -->
 <script lang="ts">
   import { ago, CUE_COLOURS, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';
@@ -9,7 +10,7 @@
   import Splitter from './Splitter.svelte';
   import type { CueRow, Device, EosLive, QlabLive, TmixLive } from './types';
 
-  let { device, split = $bindable(0.6) }: { device: Device; split?: number } = $props();
+  let { device, split = $bindable(0.6), upcoming = 5 }: { device: Device; split?: number; upcoming?: number } = $props();
 
   const scope = $derived(currentScope(device));
   const isQlab = $derived(device.config.kind === 'qlab');
@@ -19,7 +20,6 @@
   const tlive = $derived(isTmix ? (device.live as TmixLive | null) : undefined);
   const elapsedNow = smoothElapsed(() => qlive);
   const MAX_RUNNING = 3;
-  const AFTER = 3;
 
   /** Every cue in this show by id, in list order. */
   const cues = $derived.by(() => {
@@ -35,13 +35,13 @@
     return undefined;
   });
 
-  /** The few cues after the standby cue in its list, at the same level (not inside groups). */
+  /** The cues after the standby cue in its list, at the same level (not inside groups): `upcoming` in all, standby included. */
   const after = $derived.by(() => {
     if (!scope || !standby) return [] as CueRow[];
     for (const l of scope.lists) {
       const i = l.cues.findIndex((c) => c.id === standby.id);
       if (i < 0) continue;
-      return l.cues.slice(i + 1).filter((c) => c.depth <= standby.depth).slice(0, AFTER);
+      return l.cues.slice(i + 1).filter((c) => c.depth <= standby.depth).slice(0, Math.max(0, upcoming - 1));
     }
     return [];
   });
@@ -160,27 +160,27 @@
   .split { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   section { min-height: 0; overflow-y: auto; padding: 1.5cqh 3cqw; display: flex; flex-direction: column; gap: 6px; }
   .now { flex-grow: 0; flex-shrink: 0; }
-  .next { flex: 1 1 0; background: #0c0c0e; }
-  .label { font-size: clamp(11px, min(2cqw, 3cqh), 16px); text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
-  .run { position: relative; display: flex; align-items: baseline; gap: 2cqw; padding: 8px 12px 12px; background: #0f1f12; border-radius: 8px; font-size: clamp(16px, min(5cqw, 7cqh), 40px); overflow: hidden; flex-shrink: 0; }
-  .run.group { background: #121512; opacity: 0.75; font-size: clamp(13px, min(3cqw, 4.5cqh), 26px); }
-  .run.paused { background: #2a2410; }
-  .run.done { background: #111; }
-  .run.tmix { background: #111; border-left: 6px solid transparent; }
+  .next { flex: 1 1 0; background: var(--s-card, #0c0c0e); }
+  .label { font-size: calc(var(--s-scale, 1) * clamp(11px, min(2cqw, 3cqh), 16px)); text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
+  .run { position: relative; display: flex; align-items: baseline; gap: 2cqw; padding: 8px 12px 12px; background: var(--running); border-radius: 8px; font-size: calc(var(--s-scale, 1) * clamp(16px, min(5cqw, 7cqh), 40px)); overflow: hidden; flex-shrink: 0; }
+  .run.group { background: color-mix(in srgb, var(--running) 50%, var(--s-panel, #050506)); opacity: 0.75; font-size: calc(var(--s-scale, 1) * clamp(13px, min(3cqw, 4.5cqh), 26px)); }
+  .run.paused { background: color-mix(in srgb, var(--warn) 20%, var(--s-panel, #050506)); }
+  .run.done { background: var(--s-card, #111); }
+  .run.tmix { background: var(--s-card, #111); border-left: 6px solid transparent; }
   .rn { color: var(--warn); min-width: 3ch; font-variant-numeric: tabular-nums; }
   .rname, .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rtime { font-variant-numeric: tabular-nums; font-weight: 600; color: #e8ffe4; }
+  .rtime { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
   .rtime.ago { font-weight: 400; color: var(--dim); font-size: 0.6em; }
-  .run.paused .rtime { color: #f3d9a4; }
-  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.08); }
+  .run.paused .rtime { color: var(--warn); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--s-line, rgba(255, 255, 255, 0.08)); }
   .bar div { height: 100%; background: var(--live); }
-  .more { color: var(--dim); font-size: 13px; padding-left: 12px; }
-  .standby { display: flex; align-items: baseline; gap: 2cqw; font-size: clamp(15px, min(4.4cqw, 6cqh), 34px); color: #9fc2ff; padding: 6px 12px; background: #101826; border-radius: 8px; }
-  .sb { font-size: 0.5em; text-transform: uppercase; letter-spacing: 0.08em; border: 1px solid #3c5a86; border-radius: 4px; padding: 1px 6px; align-self: center; }
-  .then { display: flex; align-items: baseline; gap: 2cqw; font-size: clamp(13px, min(3.2cqw, 4.5cqh), 24px); color: #bdbdbd; padding: 2px 12px; }
+  .more { color: var(--dim); font-size: calc(var(--s-scale, 1) * 13px); padding-left: 12px; }
+  .standby { display: flex; align-items: baseline; gap: 2cqw; font-size: calc(var(--s-scale, 1) * clamp(15px, min(4.4cqw, 6cqh), 34px)); color: color-mix(in srgb, var(--accent) 55%, var(--text)); padding: 6px 12px; background: var(--playhead); border-radius: 8px; }
+  .sb { font-size: 0.5em; text-transform: uppercase; letter-spacing: 0.08em; border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); border-radius: 4px; padding: 1px 6px; align-self: center; }
+  .then { display: flex; align-items: baseline; gap: 2cqw; font-size: calc(var(--s-scale, 1) * clamp(13px, min(3.2cqw, 4.5cqh), 24px)); color: var(--text); opacity: 0.85; padding: 2px 12px; }
   .len { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 0.8em; }
-  .earlier { color: var(--dim); font-size: clamp(13px, min(3cqw, 4.5cqh), 22px); display: flex; gap: 10px; align-items: baseline; }
+  .earlier { color: var(--dim); font-size: calc(var(--s-scale, 1) * clamp(13px, min(3cqw, 4.5cqh), 22px)); display: flex; gap: 10px; align-items: baseline; }
   .q { color: var(--warn); }
-  .none { color: #555; margin: 0; font-size: clamp(14px, min(3.6cqw, 5cqh), 28px); }
-  .none.small { font-size: clamp(12px, min(2.6cqw, 3.6cqh), 18px); }
+  .none { color: var(--dim); margin: 0; font-size: calc(var(--s-scale, 1) * clamp(14px, min(3.6cqw, 5cqh), 28px)); }
+  .none.small { font-size: calc(var(--s-scale, 1) * clamp(12px, min(2.6cqw, 3.6cqh), 18px)); }
 </style>

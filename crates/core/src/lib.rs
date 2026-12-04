@@ -121,7 +121,7 @@ pub struct CoreConfig {
     pub data_dir: Option<PathBuf>,
     /// Limit discovery to these networks (empty = all local networks).
     pub networks: Vec<net::Net>,
-    /// Run discovery at all.
+    /// Allow scanning for devices (it only runs when asked: [`Request::Rescan`]).
     pub discovery: bool,
 }
 
@@ -133,7 +133,8 @@ pub struct Core {
 }
 
 impl Core {
-    /// Build the engine, load saved devices and notes, and start discovery.
+    /// Build the engine and load saved devices and notes. Nothing scans the
+    /// network until asked to.
     pub fn start(cfg: CoreConfig, sinks: Vec<Arc<dyn Emit>>) -> Arc<Core> {
         let fanout = Arc::new(Fanout::default());
         for s in sinks {
@@ -147,10 +148,7 @@ impl Core {
         let notes = Notes::new(cfg.data_dir.as_ref().map(|d| d.join("notes.json")));
         let devices = DeviceManager::new(emit.clone(), notes.clone(), cfg.data_dir.as_ref().map(|d| d.join("devices.json")));
         devices.load();
-        let discovery = Discovery::new(emit.clone(), cfg.networks);
-        if cfg.discovery {
-            discovery.start();
-        }
+        let discovery = Discovery::new(emit.clone(), cfg.networks, cfg.discovery);
         Arc::new(Core { devices, notes, discovery, emit: fanout })
     }
 

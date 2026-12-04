@@ -2,7 +2,8 @@
   Stage view panel "Stage Crew notes": the notes of every device (or the ones
   chosen in Arrange mode) in one place.
   - Now & next: one card per device, the note in effect large, the next note
-    below it (flagged "Get ready" when crew must act before the GO).
+    below it (flagged "Get ready" when crew must act before the GO, "Next GO"
+    when its cue is on standby), or "No upcoming note".
   - Every note: all notes, grouped by show, the current one highlighted.
 -->
 <script lang="ts">
@@ -24,7 +25,7 @@
         const current = app.notes.find((n) => n.id === active?.noteId);
         const next = app.notes.find((n) => n.id === active?.nextNoteId);
         const onStandby = !!next && !!scope && standbyIds(d, scope.id).includes(next.cueId);
-        return { d, scope, notes, active, current, next, getReady: onStandby && next?.trigger === 'standby' };
+        return { d, scope, notes, active, current, next, onStandby, getReady: onStandby && next?.trigger === 'standby' };
       })
       .filter((r) => r.notes.length > 0),
   );
@@ -76,11 +77,14 @@
             <div class="next">
               <div class="nl">
                 Up next · Cue {r.next.cueNumber || '?'}{r.next.cueName ? ` · ${r.next.cueName}` : ''}
-                {#if r.getReady}<span class="ready-tag">Get ready: before the GO</span>{/if}
+                {#if r.getReady}<span class="ready-tag">Get ready: before the GO</span>
+                {:else if r.onStandby}<span class="go-tag">Next GO</span>{/if}
               </div>
               {#if r.next.title}<div class="nt">{r.next.title}</div>{/if}
               {#if r.next.body}<p class="nb">{r.next.body}</p>{/if}
             </div>
+          {:else}
+            <div class="next empty-next">No upcoming note</div>
           {/if}
         </article>
       {/each}
@@ -90,30 +94,32 @@
 
 <style>
   .cn { height: 100%; overflow-y: auto; container-type: inline-size; padding: 8px; box-sizing: border-box; }
-  .empty { color: #555; padding: 12px; margin: 0; }
-  h3 { margin: 0 0 6px; font-size: clamp(12px, 2.2cqw, 18px); font-weight: 500; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+  .empty { color: var(--dim); padding: 12px; margin: 0; }
+  h3 { margin: 0 0 6px; font-size: calc(var(--s-scale, 1) * clamp(12px, 2.2cqw, 18px)); font-weight: 500; color: var(--dim); display: flex; align-items: center; gap: 8px; }
   .kind { font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
   /* Now & next: cards side by side when there's room. */
   .cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
-  article { background: #0d0d10; border: 1px solid #222226; border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  article { background: var(--s-card, #0d0d10); border: 1px solid var(--s-line, #222226); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   article.ready { border-color: var(--warn); box-shadow: inset 4px 0 0 var(--warn); }
-  .since { color: var(--accent); font-size: clamp(13px, 2.2cqw, 22px); }
-  .ntitle { font-size: clamp(20px, 4.4cqw, 56px); font-weight: 600; line-height: 1.1; }
-  .nbody { margin: 0; font-size: clamp(16px, 3.2cqw, 40px); line-height: 1.3; white-space: pre-wrap; color: #f0f0f0; }
-  .none { color: #555; margin: 0; font-size: clamp(14px, 2.6cqw, 28px); }
-  .next { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #15140f; border: 1px solid #2e2a1c; display: flex; flex-direction: column; gap: 3px; color: #cfcfcf; }
-  .nl { color: var(--warn); font-size: clamp(12px, 2cqw, 20px); text-transform: uppercase; letter-spacing: 0.05em; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .nt { font-size: clamp(16px, 3cqw, 36px); font-weight: 600; line-height: 1.15; color: #e6e6e6; }
-  .nb { margin: 0; font-size: clamp(13px, 2.4cqw, 28px); line-height: 1.3; white-space: pre-wrap; }
+  .since { color: var(--accent); font-size: calc(var(--s-scale, 1) * clamp(13px, 2.2cqw, 22px)); }
+  .ntitle { font-size: calc(var(--s-scale, 1) * clamp(20px, 4.4cqw, 56px)); font-weight: 600; line-height: 1.1; }
+  .nbody { margin: 0; font-size: calc(var(--s-scale, 1) * clamp(16px, 3.2cqw, 40px)); line-height: 1.3; white-space: pre-wrap; color: var(--s-note, #f0f0f0); }
+  .none { color: var(--dim); margin: 0; font-size: calc(var(--s-scale, 1) * clamp(14px, 2.6cqw, 28px)); }
+  .next { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 7%, var(--s-panel, #050506)); border: 1px solid color-mix(in srgb, var(--warn) 22%, var(--s-panel, #050506)); display: flex; flex-direction: column; gap: 3px; color: var(--s-note, #cfcfcf); }
+  .nl { color: var(--warn); font-size: calc(var(--s-scale, 1) * clamp(12px, 2cqw, 20px)); text-transform: uppercase; letter-spacing: 0.05em; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .nt { font-size: calc(var(--s-scale, 1) * clamp(16px, 3cqw, 36px)); font-weight: 600; line-height: 1.15; color: var(--s-note, #e6e6e6); }
+  .nb { margin: 0; font-size: calc(var(--s-scale, 1) * clamp(13px, 2.4cqw, 28px)); line-height: 1.3; white-space: pre-wrap; }
   .ready-tag { text-transform: none; letter-spacing: 0; color: #000; background: var(--warn); border-radius: 4px; padding: 0 6px; font-weight: 700; font-size: 0.8em; }
+  .go-tag { text-transform: none; letter-spacing: 0; color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 6px; font-size: 0.8em; }
+  .next.empty-next { color: var(--dim); background: none; border-style: dashed; border-color: var(--s-line, #2a2a2e); font-size: calc(var(--s-scale, 1) * clamp(12px, 2cqw, 20px)); }
   /* Every note */
   .show { margin-bottom: 12px; }
-  .n { padding: 0.45em 0.7em; margin-bottom: 6px; border-radius: 8px; background: #111; border: 1px solid transparent; font-size: clamp(13px, 2.4cqw, 22px); }
-  .n.cur { border-color: var(--accent); background: #16202e; }
-  .n.nxt { border-color: #3a3a3e; }
+  .n { padding: 0.45em 0.7em; margin-bottom: 6px; border-radius: 8px; background: var(--s-card, #111); border: 1px solid transparent; font-size: calc(var(--s-scale, 1) * clamp(13px, 2.4cqw, 22px)); }
+  .n.cur { border-color: var(--accent); background: var(--playhead, #16202e); }
+  .n.nxt { border-color: var(--s-line, #3a3a3e); }
   .q { color: var(--warn); font-size: 0.75em; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .tag { font-size: 0.9em; color: var(--dim); border: 1px solid #3a3a3e; border-radius: 4px; padding: 0 5px; }
+  .tag { font-size: 0.9em; color: var(--dim); border: 1px solid var(--s-line, #3a3a3e); border-radius: 4px; padding: 0 5px; }
   .tag.now { color: #000; background: var(--accent); border-color: var(--accent); }
   .title { font-weight: 600; font-size: 1.1em; margin-top: 2px; }
-  .body { white-space: pre-wrap; color: #d6d6d6; margin-top: 2px; line-height: 1.3; }
+  .body { white-space: pre-wrap; color: var(--s-note, #d6d6d6); margin-top: 2px; line-height: 1.3; }
 </style>

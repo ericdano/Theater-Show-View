@@ -36,7 +36,7 @@ struct Args {
     #[arg(long = "network", value_name = "CIDR", env = "CUEVIEW_NETWORKS", value_delimiter = ',')]
     networks: Vec<String>,
 
-    /// Turn device discovery off (add devices by address from an app).
+    /// Turn device scanning off (add devices by address from an app). Scans only ever run when an app asks.
     #[arg(long)]
     no_discovery: bool,
 

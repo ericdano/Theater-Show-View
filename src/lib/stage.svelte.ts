@@ -1,6 +1,6 @@
 // Stage view board: panels crew arrange for themselves. Device panels show
 // cues only; Stage Crew notes from every device are gathered in the notes
-// panel. Panels sit and sits on a COLS x ROWS grid (positions in grid units,
+// panel. Panels sit on a COLS x ROWS grid (positions in grid units,
 // so the board scales with the window). Saved on this device only.
 import type { Device } from './types';
 
@@ -37,7 +37,11 @@ export interface Panel {
   include?: string[];
   /** Crew notes panels: 'now' = current and next note per device; 'all' = every note. */
   notesMode?: 'now' | 'all';
+  /** "Now & next" panels: how many cues to list under Up next, the standby cue included. */
+  upcoming?: number;
 }
+
+export const DEFAULT_UPCOMING = 5;
 
 export const COLS = 24;
 export const ROWS = 24;
@@ -164,17 +168,27 @@ export function ensurePanels(devices: Device[]): Panel[] {
   return board.panels;
 }
 
-export function addPanel(devices: Device[], deviceId: string, kind: PanelKind) {
+/**
+ * Add a panel in free space, in front of everything else (a full board puts
+ * it top left, over other panels). Returns the new panel's id.
+ */
+export function addPanel(devices: Device[], deviceId: string, kind: PanelKind): string {
   const panels = ensurePanels(devices);
   if (coversDevices(kind)) board.notesRemoved = false;
+  const id = newId();
+  const z = Math.max(0, ...panels.map((o) => o.z ?? 0)) + 1;
   // Try a generous size first, then smaller ones, so it lands in free space.
-  for (const [w, h] of [[12, 12], [8, 8], [MIN_W, MIN_H]] as const) {
+  for (const [w, h] of [[12, 12], [8, 8], [8, 6], [MIN_W, MIN_H]] as const) {
     const spot = findSpot(panels, w, h);
-    if (!panels.some((p) => overlaps({ ...spot, w, h }, p)) || (w === MIN_W && h === MIN_H)) {
-      panels.push({ id: newId(), deviceId, kind, ...spot, w, h, split: 0.6 });
-      return;
+    const free = !panels.some((p) => overlaps({ ...spot, w, h }, p));
+    if (free || (w === MIN_W && h === MIN_H)) {
+      // No free space: a usable size on top, rather than a tiny one.
+      const [pw, ph] = free ? [w, h] : [8, 8];
+      panels.push({ id, deviceId, kind, ...spot, w: pw, h: ph, split: 0.6, z });
+      break;
     }
   }
+  return id;
 }
 
 export function removePanel(id: string) {

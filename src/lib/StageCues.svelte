@@ -74,9 +74,9 @@
 </div>
 
 <style>
-  .cues { height: 100%; overflow-y: auto; container-type: inline-size; font-size: clamp(13px, 3.2cqw, 26px); }
+  .cues { height: 100%; overflow-y: auto; container-type: inline-size; font-size: calc(var(--s-scale, 1) * clamp(13px, 3.2cqw, 26px)); }
   .lname { padding: 4px 10px; color: var(--dim); font-size: 0.7em; text-transform: uppercase; letter-spacing: 0.06em; }
-  .row { display: flex; gap: 0.6em; align-items: baseline; padding: 0.25em 0.6em; border-bottom: 1px solid #1c1c1f; }
+  .row { display: flex; gap: 0.6em; align-items: baseline; padding: 0.25em 0.6em; border-bottom: 1px solid var(--s-line, #1c1c1f); }
   .row.standby { background: var(--playhead); }
   .row.running { background: var(--running); }
   .row.group { font-weight: 600; }
@@ -84,6 +84,6 @@
   .num { min-width: 3ch; color: var(--warn); font-variant-numeric: tabular-nums; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .t { font-variant-numeric: tabular-nums; color: var(--dim); }
-  .row.running .t { color: #e8ffe4; font-weight: 600; }
+  .row.running .t { color: var(--text); font-weight: 600; }
   .pad { padding: 10px; }
 </style>

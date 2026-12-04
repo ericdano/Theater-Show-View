@@ -1,15 +1,17 @@
 <!--
   Full-screen view for the stage crew: a board of panels, each showing one
-  device ("Now & next", "Cue list" or "Notes"). In Arrange mode, panels can be
-  moved (drag the title bar), resized (drag the corner), added and removed.
-  The arrangement is saved on this device, so each crew member keeps their own.
+  device ("Now & next", "Cue list"), or the Stage Crew notes of every device.
+  In Arrange mode, panels can be moved (drag the title bar), resized (drag an
+  edge or the corner), added and removed. Display sets colours and text size.
+  Both are saved on this device, so each crew member keeps their own.
 -->
 <script lang="ts">
   import { app, currentScope, displayName } from './store.svelte';
   import {
-    COLS, MIN_H, MIN_W, PANEL_KINDS, coversDevices, ROWS, addPanel, board, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices, raise, removePanel, resetBoard,
-    saveBoard, type Panel, type PanelKind,
+    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, ROWS, addPanel, board, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices, raise,
+    removePanel, resetBoard, saveBoard, type Panel, type PanelKind,
   } from './stage.svelte';
+  import { COLOUR_LABELS, PRESETS, look, lookStyle, resetLook, saveLook, setColour, usePreset } from './stageLook.svelte';
   import StageCrew from './StageCrew.svelte';
   import StageCues from './StageCues.svelte';
   import StageCrewNotes from './StageCrewNotes.svelte';
@@ -22,8 +24,10 @@
   let boardEl: HTMLElement | undefined = $state();
   /** Panel being moved or resized, for highlighting. */
   let dragging = $state<string | null>(null);
-  let addDevice = $state('');
-  let addKind = $state<PanelKind>('crew');
+  /** A panel just added, highlighted for a moment so it's easy to spot. */
+  let fresh = $state<string | null>(null);
+  let addOpen = $state(false);
+  let displayOpen = $state(false);
 
   $effect(() => {
     void JSON.stringify(board.panels);
@@ -32,24 +36,31 @@
     saveBoard();
   });
 
+  $effect(() => {
+    void JSON.stringify(look);
+    saveLook();
+  });
+
   // Devices added after the board was arranged still show up, and so does the notes panel.
   $effect(() => {
     includeNewDevices(devices);
     ensureNotesPanel(devices);
   });
 
-  /** Devices with no panel on the board, offered in Arrange mode. */
-  const missing = $derived(devices.filter((d) => !panels.some((p) => p.deviceId === d.config.id)));
+  /** Devices with no panel on the board, marked in the Add panel menu. */
+  const onBoard = (id: string) => panels.some((p) => p.deviceId === id);
 
   function startArranging() {
     ensurePanels(devices);
     board.arranging = true;
   }
 
-  function add() {
-    if (coversDevices(addKind)) return addPanel(devices, '', addKind);
-    const id = addDevice || devices[0]?.config.id;
-    if (id) addPanel(devices, id, addKind);
+  let freshTimer: ReturnType<typeof setTimeout> | undefined;
+  function add(kind: PanelKind, deviceId = '') {
+    fresh = addPanel(devices, deviceId, kind);
+    addOpen = false;
+    clearTimeout(freshTimer);
+    freshTimer = setTimeout(() => (fresh = null), 2000);
   }
 
   /** Switching a panel between a device view and the all-devices notes view. */
@@ -66,8 +77,6 @@
     else cur.delete(id);
     p.include = all.every((i) => cur.has(i)) ? undefined : [...cur];
   }
-
-  const hasNotesPanel = $derived(panels.some((p) => coversDevices(p.kind)));
 
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -138,43 +147,63 @@
   const kindLabel = (k: PanelKind) => PANEL_KINDS.find((o) => o.kind === k)?.label ?? k;
 </script>
 
-<div class="stage">
+<div class="stage" style:background={look.colours.bg}>
   <header>
     <strong>Stage view</strong>
     <span class="grow"></span>
     {#if board.arranging}
-      <span class="addbar">
-        <select bind:value={addKind} aria-label="What the new panel shows">
-          {#each PANEL_KINDS as k (k.kind)}<option value={k.kind} title={k.hint}>{k.label}</option>{/each}
-        </select>
-        {#if !coversDevices(addKind)}
-          <select bind:value={addDevice} aria-label="Device for the new panel">
-            {#each devices as d (d.config.id)}<option value={d.config.id}>{displayName(d)}</option>{/each}
-          </select>
-        {/if}
-        <button onclick={add} disabled={devices.length === 0 && !coversDevices(addKind)}>＋ Add panel</button>
-      </span>
-      {#if !hasNotesPanel}
-        <button class="missing" title="Add the Stage Crew notes panel" onclick={() => addPanel(devices, '', 'crewnotes')}>＋ Stage Crew notes</button>
-      {/if}
-      {#each missing as d (d.config.id)}
-        <button class="missing" title="Add a Now & next panel for {displayName(d)}" onclick={() => addPanel(devices, d.config.id, 'crew')}>＋ {displayName(d)}</button>
-      {/each}
+      <details class="menu" bind:open={addOpen}>
+        <summary class="btn">＋ Add panel</summary>
+        <div class="menubody addmenu">
+          <button onclick={() => add('crewnotes')}>
+            <strong>Stage Crew notes</strong><span class="dim">Notes from every device</span>
+          </button>
+          {#each devices as d (d.config.id)}
+            <div class="mdev">{displayName(d)}{onBoard(d.config.id) ? '' : ' · not on the board'}</div>
+            <button onclick={() => add('crew', d.config.id)}><strong>Now &amp; next</strong><span class="dim">Running, standby and the cues after</span></button>
+            <button onclick={() => add('cues', d.config.id)}><strong>Cue list</strong><span class="dim">The whole list, following standby</span></button>
+          {/each}
+        </div>
+      </details>
       <button onclick={resetBoard} title="One Now & next panel per device">Reset</button>
       <button class="primary" onclick={() => (board.arranging = false)}>Done</button>
     {:else}
       <button onclick={startArranging} title="Move, resize, add and remove panels">Arrange</button>
     {/if}
+    <details class="menu" bind:open={displayOpen}>
+      <summary class="btn" title="Colours and text size">Display</summary>
+      <div class="menubody display">
+        <div class="presets">
+          {#each PRESETS as pr (pr.id)}
+            <button class:on={look.preset === pr.id} onclick={() => usePreset(pr.id)} style:background={pr.colours.panel} style:color={pr.colours.text} style:border-color={pr.colours.accent}>
+              <span style:color={pr.colours.num}>12</span> {pr.label}
+            </button>
+          {/each}
+        </div>
+        <div class="colours">
+          {#each COLOUR_LABELS as c (c.key)}
+            <label><input type="color" value={look.colours[c.key]} oninput={(e) => setColour(c.key, e.currentTarget.value)} /> {c.label}</label>
+          {/each}
+        </div>
+        <label class="size">
+          Text size
+          <input type="range" min="0.7" max="1.6" step="0.05" bind:value={look.scale} />
+          <span>{Math.round(look.scale * 100)}%</span>
+        </label>
+        <div class="row"><span class="dim small">Saved on this device.</span><span class="grow"></span><button onclick={resetLook}>Reset</button></div>
+      </div>
+    </details>
     <button onclick={() => (app.stageMode = false)}>Exit (Esc)</button>
   </header>
 
-  <div class="board" class:arranging={board.arranging} bind:this={boardEl}>
+  <div class="board" class:arranging={board.arranging} bind:this={boardEl} style={lookStyle(look)}>
     {#each panels as p (p.id)}
       {@const all = coversDevices(p.kind)}
       {@const d = all ? undefined : app.devices[p.deviceId]}
       <section
         class="panel"
         class:dragging={dragging === p.id}
+        class:fresh={fresh === p.id}
         style:z-index={p.z ?? 0}
         style:left="{(p.x / COLS) * 100}%"
         style:top="{(p.y / ROWS) * 100}%"
@@ -222,6 +251,11 @@
               <select bind:value={p.deviceId} aria-label="Device shown">
                 {#each devices as o (o.config.id)}<option value={o.config.id}>{displayName(o)}</option>{/each}
               </select>
+              {#if p.kind === 'crew'}
+                <select bind:value={() => p.upcoming ?? DEFAULT_UPCOMING, (v) => (p.upcoming = Number(v))} aria-label="Cues listed under Up next" title="Cues listed under Up next">
+                  {#each [1, 2, 3, 4, 5, 6, 7, 8, 10] as n (n)}<option value={n}>Next {n}</option>{/each}
+                </select>
+              {/if}
             {/if}
             <button class="icon" title="Remove panel" aria-label="Remove panel" onclick={() => removePanel(p.id)}>✕</button>
           {:else}
@@ -235,7 +269,7 @@
           {#if all}<StageCrewNotes panel={p} {devices} />
           {:else if d}
             {#if p.kind === 'cues'}<StageCues device={d} />
-            {:else}<StageCrew device={d} bind:split={() => p.split, (v) => setSplit(p, v)} />{/if}
+            {:else}<StageCrew device={d} upcoming={p.upcoming ?? DEFAULT_UPCOMING} bind:split={() => p.split, (v) => setSplit(p, v)} />{/if}
           {/if}
         </div>
         {#if board.arranging}
@@ -256,26 +290,44 @@
 
 <style>
   .stage { height: 100%; display: flex; flex-direction: column; background: #000; }
+  .menu { position: relative; }
+  .menu summary { list-style: none; }
+  .menu summary::-webkit-details-marker { display: none; }
+  .btn { cursor: pointer; padding: 4px 10px; border: 1px solid #3a3a3e; border-radius: 6px; background: var(--bg3); color: var(--text); font-size: 14px; }
+  .menubody { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1000; background: #1b1b1f; border: 1px solid #3a3a3e; border-radius: 10px; padding: 8px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6); color: var(--text); }
+  .addmenu { display: grid; gap: 4px; min-width: 260px; max-height: 70vh; overflow-y: auto; }
+  .addmenu button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: none; border-color: transparent; }
+  .addmenu button:hover { background: var(--bg3); }
+  .addmenu .dim { font-size: 12px; }
+  .mdev { margin-top: 6px; padding: 4px 8px 0; border-top: 1px solid #2c2c30; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .display { width: min(340px, 90vw); display: grid; gap: 10px; }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .presets button { text-align: left; border-width: 1px; border-style: solid; opacity: 0.85; }
+  .presets button.on { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
+  .colours { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+  .colours label, .size { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
+  .colours input { width: 32px; height: 24px; padding: 0; border: none; background: none; }
+  .size input { flex: 1; }
+  .display .row { display: flex; align-items: center; gap: 8px; }
+  .small { font-size: 12px; }
   header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--dim); font-size: 14px; flex-wrap: wrap; }
   header strong { color: var(--text); font-weight: 500; }
   .grow { flex: 1; }
-  .addbar { display: flex; gap: 6px; align-items: center; }
-  .missing { border-style: dashed; }
   .pick { position: relative; font-size: 12px; }
   .pick summary { cursor: pointer; padding: 3px 8px; border: 1px solid #3a3a3e; border-radius: 6px; background: var(--bg3); list-style: none; }
   .pickmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; background: #1b1b1f; border: 1px solid #3a3a3e; border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; min-width: 180px; }
   .pickmenu label { display: flex; gap: 8px; align-items: center; white-space: nowrap; color: var(--text); font-size: 14px; }
-  .board { position: relative; flex: 1; min-height: 0; margin: 0 4px 4px; }
+  .board { position: relative; flex: 1; min-height: 0; margin: 0 4px 4px; color: var(--text); }
   .board.arranging {
     background-image:
-      linear-gradient(to right, #1a1a1d 1px, transparent 1px),
-      linear-gradient(to bottom, #1a1a1d 1px, transparent 1px);
+      linear-gradient(to right, var(--s-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--s-line) 1px, transparent 1px);
     background-size: calc(100% / 24) calc(100% / 24);
   }
   .panel { position: absolute; box-sizing: border-box; padding: 3px; display: flex; flex-direction: column; }
-  .panel > .ptitle, .panel > .pbody, .panel > .lost { background: #050506; }
-  .ptitle { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid #222226; border-bottom: none; border-radius: 8px 8px 0 0; font-size: 13px; color: var(--dim); min-width: 0; }
-  .arranging .ptitle { cursor: move; background: #16161a; touch-action: none; color: var(--text); min-height: 32px; }
+  .panel > .ptitle, .panel > .pbody, .panel > .lost { background: var(--s-panel); }
+  .ptitle { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--s-line); border-bottom: none; border-radius: 8px 8px 0 0; font-size: 13px; color: var(--dim); min-width: 0; }
+  .arranging .panel > .ptitle { cursor: move; background: #16161a; touch-action: none; color: var(--text); min-height: 32px; }
   /* While arranging, touches move panels instead of scrolling or selecting text. */
   .board.arranging { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .panel.dragging .ptitle, .panel.dragging .pbody { border-color: var(--accent); }
@@ -284,7 +336,11 @@
   .kind { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
   .ptitle select { font-size: 12px; max-width: 30%; }
   .lost { background: #5a2420 !important; color: #ffd0cb; padding: 4px 10px; font-size: 13px; }
-  .pbody { flex: 1; min-height: 0; border: 1px solid #222226; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; }
+  /* Arrange controls keep the app's own colours, whatever the display colours. */
+  .ptitle :is(select, button), .pick summary, .pickmenu label { color: #dcdcdc; }
+  .arranging .panel > .ptitle { color: #dcdcdc; }
+  .panel.fresh .ptitle, .panel.fresh .pbody { border-color: var(--live); box-shadow: 0 0 0 2px var(--live); }
+  .pbody { flex: 1; min-height: 0; border: 1px solid var(--s-line); border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; }
   .arranging .panel .pbody { border-color: #2e3440; }
   /* Resize grips: the whole right and bottom edges, and a large corner. */
   .edge { position: absolute; z-index: 2; touch-action: none; }

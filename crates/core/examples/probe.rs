@@ -35,7 +35,7 @@ async fn main() {
     let emit: Arc<dyn Emit> = Arc::new(Print);
     {
         if args.first().map(String::as_str) == Some("scan") {
-            let d = cueview_core::discovery::Discovery::new(emit.clone(), vec![]);
+            let d = cueview_core::discovery::Discovery::new(emit.clone(), vec![], true);
             d.scan().await;
             return;
         }

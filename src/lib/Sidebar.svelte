@@ -27,6 +27,12 @@
     return [...m.entries()].filter(([, ds]) => ds.length > 0);
   });
   const hasGroups = $derived(grouped.some(([g]) => g !== ''));
+  /** A scan has run (or is running) since the app started. */
+  let scanned = $state(false);
+  $effect(() => {
+    if (app.scanning || app.found.length) scanned = true;
+  });
+
   // Discovered devices not added yet.
   const unadded = $derived(
     app.found.filter(
@@ -178,12 +184,10 @@
   {/each}
 
   {#if canEdit()}
-  <h4>
-    On the network
-    <button class="icon" title="Search again" onclick={rescan} disabled={app.scanning}>
-      {app.scanning ? 'Searching…' : '↻'}
-    </button>
-  </h4>
+  <h4>On the network</h4>
+  <button class="scan" onclick={rescan} disabled={app.scanning} title="Look for QLab, Eos and TheatreMix on the local network">
+    {app.scanning ? 'Scanning…' : 'Scan for devices'}
+  </button>
   <ul>
     {#each fresh as f (f.kind + f.host)}
       <li class="found">
@@ -195,7 +199,7 @@
         <button class="icon" title="Hide from this list" aria-label="Hide {f.name} at {f.host}" onclick={() => hideFound(foundKey(f))}>✕</button>
       </li>
     {:else}
-      <li class="dim hint">{app.scanning ? 'Searching…' : 'Nothing new found.'}</li>
+      <li class="dim hint">{app.scanning ? 'Looking for devices, this takes a few seconds…' : scanned ? 'Nothing new found.' : 'Not scanned yet.'}</li>
     {/each}
   </ul>
   {#if hidden.length}
@@ -216,6 +220,7 @@
 {/if}
 
 <style>
+  .scan { margin: 0 12px 6px; width: calc(100% - 24px); }
   nav { background: var(--bg2); overflow-y: auto; padding-bottom: 20px; min-width: 0; }
   .rail { width: 46px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; }
   .rail-list { flex: 1; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; width: 100%; align-items: center; }
