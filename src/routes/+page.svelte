@@ -27,6 +27,8 @@
     start().catch((e) => (failed = String(e)));
     const mq = window.matchMedia('(max-width: 700px)');
     narrow = mq.matches;
+    // On a phone the device list opens over the page: start with it closed.
+    if (narrow) layout.sidebarCollapsed = true;
     mq.addEventListener('change', (e) => (narrow = e.matches));
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'b') { layout.sidebarCollapsed = !layout.sidebarCollapsed; e.preventDefault(); }
@@ -42,6 +44,14 @@
   });
 
   const device = $derived(app.selectedId ? app.devices[app.selectedId] : undefined);
+
+  // Phone: picking a device from the open list closes it.
+  let lastSelected: string | null = null;
+  $effect(() => {
+    const id = app.selectedId;
+    if (narrow && id !== lastSelected && lastSelected !== null) layout.sidebarCollapsed = true;
+    lastSelected = id;
+  });
   const dock = $derived(narrow ? 'bottom' : layout.notesDock);
   const side = $derived(dock === 'left' || dock === 'right');
   const notesFirst = $derived(dock === 'left' || dock === 'top');
@@ -72,7 +82,15 @@
   <StageView />
 {:else}
   <main>
-    {#if layout.sidebarCollapsed}
+    {#if narrow}
+      <!-- Phone: the slim device strip stays; the full list opens over the page. -->
+      <Sidebar collapsed />
+      {#if !layout.sidebarCollapsed}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="drawer-backdrop" onclick={() => (layout.sidebarCollapsed = true)}></div>
+        <div class="drawer"><Sidebar /></div>
+      {/if}
+    {:else if layout.sidebarCollapsed}
       <Sidebar collapsed />
     {:else}
       <div class="side-pane" style="width:{layout.sidebarWidth}px"><Sidebar /></div>
@@ -118,6 +136,13 @@
   main { display: flex; height: 100%; }
   .side-pane { flex: none; display: flex; min-width: 0; }
   .side-pane > :global(nav) { flex: 1; }
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 15; }
+  .drawer {
+    position: fixed; z-index: 16; top: 0; bottom: 0; left: 0; width: min(320px, 86vw); display: flex;
+    padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); background: var(--bg2);
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5);
+  }
+  .drawer > :global(nav) { flex: 1; }
   .work { flex: 1; min-width: 0; display: flex; }
   .work.column { flex-direction: column; }
   /* Sized as a share of the window, so it scales when the window is resized. */

@@ -22,6 +22,27 @@
   const panels = $derived(board.panels ?? fallback);
 
   let boardEl: HTMLElement | undefined = $state();
+
+  // Phones: panels stack full width, top to bottom, instead of a grid.
+  let narrow = $state(false);
+  $effect(() => {
+    const mq = window.matchMedia('(max-width: 700px)');
+    narrow = mq.matches;
+    const on = (e: MediaQueryListEvent) => (narrow = e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  });
+  /** Board order, top to bottom then left to right: the stacking order on a phone. */
+  const ordered = $derived(narrow ? [...panels].sort((a, b) => a.y - b.y || a.x - b.x) : panels);
+
+  /** Phone Arrange: move a panel up or down the stack by swapping places with its neighbour. */
+  function shift(p: Panel, dir: -1 | 1) {
+    const i = ordered.findIndex((o) => o.id === p.id);
+    const o = ordered[i + dir];
+    if (!o) return;
+    [p.x, p.y, o.x, o.y] = [o.x, o.y, p.x, p.y];
+    if (p.x === o.x && p.y === o.y) p.y += dir; // same spot: nudge so the order changes
+  }
   /** Panel being moved or resized, for highlighting. */
   let dragging = $state<string | null>(null);
   /** A panel just added, highlighted for a moment so it's easy to spot. */
@@ -83,7 +104,7 @@
   /** Drag a panel's title bar (move) or corner (size), snapping to the grid. */
   /** move: title bar; w: right edge; h: bottom edge; wh: corner. */
   function drag(e: PointerEvent, p: Panel, mode: 'move' | 'w' | 'h' | 'wh') {
-    if (!board.arranging || !boardEl || e.button !== 0) return;
+    if (!board.arranging || narrow || !boardEl || e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, select, input, label, summary, details')) return;
     e.preventDefault();
     raise(p.id);
@@ -147,9 +168,9 @@
   const kindLabel = (k: PanelKind) => PANEL_KINDS.find((o) => o.kind === k)?.label ?? k;
 </script>
 
-<div class="stage" style:background={look.colours.bg}>
+<div class="stage" class:narrow style:background={look.colours.bg}>
   <header>
-    <strong>Stage view</strong>
+    {#if !narrow}<strong>Stage view</strong>{/if}
     <span class="grow"></span>
     {#if board.arranging}
       <details class="menu" bind:open={addOpen}>
@@ -203,19 +224,19 @@
     <button onclick={() => (app.stageMode = false)}>Exit (Esc)</button>
   </header>
 
-  <div class="board" class:arranging={board.arranging} bind:this={boardEl} style={lookStyle(look)}>
-    {#each panels as p (p.id)}
+  <div class="board" class:arranging={board.arranging} class:stack={narrow} bind:this={boardEl} style={lookStyle(look)}>
+    {#each ordered as p, i (p.id)}
       {@const all = coversDevices(p.kind)}
       {@const d = all ? undefined : app.devices[p.deviceId]}
       <section
         class="panel"
         class:dragging={dragging === p.id}
         class:fresh={fresh === p.id}
-        style:z-index={p.z ?? 0}
-        style:left="{(p.x / COLS) * 100}%"
-        style:top="{(p.y / ROWS) * 100}%"
-        style:width="{(p.w / COLS) * 100}%"
-        style:height="{(p.h / ROWS) * 100}%"
+        style:z-index={narrow ? null : (p.z ?? 0)}
+        style:left={narrow ? null : `${(p.x / COLS) * 100}%`}
+        style:top={narrow ? null : `${(p.y / ROWS) * 100}%`}
+        style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
+        style:height={narrow ? `max(${coversDevices(p.kind) ? 320 : 260}px, ${p.h * 3.2}svh)` : `${(p.h / ROWS) * 100}%`}
         aria-label={all ? 'Stage Crew notes' : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
@@ -264,6 +285,10 @@
                 </select>
               {/if}
             {/if}
+            {#if narrow}
+              <button class="icon" title="Move up" aria-label="Move panel up" disabled={i === 0} onclick={() => shift(p, -1)}>↑</button>
+              <button class="icon" title="Move down" aria-label="Move panel down" disabled={i === ordered.length - 1} onclick={() => shift(p, 1)}>↓</button>
+            {/if}
             <button class="icon" title="Remove panel" aria-label="Remove panel" onclick={() => removePanel(p.id)}>✕</button>
           {:else}
             <span class="kind">{kindLabel(p.kind)}</span>
@@ -279,7 +304,7 @@
             {:else}<StageCrew device={d} upcoming={p.upcoming ?? DEFAULT_UPCOMING} bind:split={() => p.split, (v) => setSplit(p, v)} />{/if}
           {/if}
         </div>
-        {#if board.arranging}
+        {#if board.arranging && !narrow}
           <!-- Resize grips. Keyboard alternative: Shift+arrows on the title bar. -->
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="edge right" title="Drag to change the width" onpointerdown={(e) => drag(e, p, 'w')}></div>
@@ -372,4 +397,10 @@
     .resize span { font-size: 30px; }
   }
   .empty { padding: 40px; text-align: center; }
+  /* Phones: one scrolling column of full-width panels. */
+  .board.stack { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; background-image: none; touch-action: pan-y; -webkit-user-select: auto; user-select: auto; }
+  .board.stack .panel { position: relative; flex: none; width: 100%; padding: 0; }
+  .board.stack .ptitle { cursor: default; flex-wrap: wrap; row-gap: 4px; touch-action: pan-y; }
+  .board.stack .ptitle select { max-width: none; }
+  .narrow header { padding: 6px 8px; gap: 6px; }
 </style>
