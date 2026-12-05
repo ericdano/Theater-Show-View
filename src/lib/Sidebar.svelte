@@ -5,6 +5,7 @@
   } from './store.svelte';
   import type { Device, DeviceKind } from './types';
   import { layout } from './layout.svelte';
+  import ServerInfo from './ServerInfo.svelte';
 
   let { collapsed = false }: { collapsed?: boolean } = $props();
 
@@ -73,6 +74,10 @@
     {@const r = app.status.remote}
     <span class="dot {r?.state === 'live' ? 'live' : r?.state === 'connecting' ? 'connecting' : 'waiting'} srv"
       title={r?.state === 'live' ? `Server: ${r.server || r.address}` : 'Not connected to the server'}></span>
+  {:else if app.status?.share?.running}
+    {@const port = app.status.share.port ?? 47100}
+    <span class="dot live srv"
+      title="Sharing at {(app.status.addresses ?? []).filter((a) => !app.status?.settings.share.listen || a.address === app.status.settings.share.listen).map((a) => a.address + (port !== 47100 ? `:${port}` : '')).join(', ') || 'this computer'}"></span>
   {/if}
   <div class="rail-list">
  {#each grouped as [g, ds], gi (g)}
@@ -112,9 +117,7 @@
       {/if}
     </button>
   {:else if app.status?.share?.running}
-    <button class="server live" onclick={() => (app.settingsOpen = true)}>
-      Sharing · {app.status.share.clients} app{app.status.share.clients === 1 ? '' : 's'} connected
-    </button>
+    <ServerInfo />
   {:else if app.status?.share?.error}
     <button class="server rejected" onclick={() => (app.settingsOpen = true)}>Sharing failed: {app.status.share.error}</button>
   {/if}
