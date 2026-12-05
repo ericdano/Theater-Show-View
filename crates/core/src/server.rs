@@ -13,21 +13,27 @@
 //! server → app  {"type":"resync","state":{…}}   (if an app fell behind and events were dropped)
 //! ```
 //!
+//! The server's operator can disconnect an app: it gets
+//! `{"type":"error","message":"…","disconnected":true}`, and that app (its
+//! address and device name) is refused, like a wrong passcode, until allowed
+//! again or the server restarts. Otherwise it would simply reconnect.
+//!
 //! Every event carries the full current value for its key (a device's whole
 //! status, structure or live state; all notes), so events are idempotent and a
 //! client that missed some can always catch up from a resync.
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
@@ -40,6 +46,29 @@ const PING_EVERY: Duration = Duration::from_secs(5);
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Events buffered per client before it is considered behind (then resynced).
 const BACKLOG: usize = 4096;
+/// Told to an app the operator disconnected, now and whenever it tries again.
+const DISCONNECTED: &str = "Disconnected by the server. Ask whoever runs it to allow this device again.";
+
+/// An app the operator disconnected.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub struct Blocked {
+    pub address: IpAddr,
+    pub name: String,
+}
+
+/// An app connected to this server, as the operator sees it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    pub id: u64,
+    /// The name the app gave (its "name for this device"), or empty.
+    pub name: String,
+    pub address: IpAddr,
+    pub role: Role,
+    /// Unix time in ms.
+    pub since: u64,
+}
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -85,6 +114,18 @@ struct Shared {
     events: broadcast::Sender<Utf8Bytes>,
     clients: AtomicUsize,
     stop: tokio::sync::watch::Sender<bool>,
+    next_id: AtomicU64,
+    /// Connected apps, with a way to drop each.
+    sessions: Mutex<BTreeMap<u64, (SessionInfo, tokio::sync::watch::Sender<bool>)>>,
+    /// Apps the operator disconnected, by address and device name: refused until allowed again.
+    blocked: Mutex<BTreeSet<Blocked>>,
+}
+
+impl Shared {
+    fn clients_changed(&self) {
+        let n = self.clients.load(Ordering::Relaxed);
+        self.core.emit.emit("server-clients", json!({ "count": n }));
+    }
 }
 
 pub struct ServerHandle {
@@ -96,6 +137,38 @@ pub struct ServerHandle {
 impl ServerHandle {
     pub fn clients(&self) -> usize {
         self.shared.clients.load(Ordering::Relaxed)
+    }
+
+    /// The apps connected now, longest-connected first.
+    pub fn sessions(&self) -> Vec<SessionInfo> {
+        self.shared.sessions.lock().unwrap().values().map(|(i, _)| i.clone()).collect()
+    }
+
+    /// Apps refused after being disconnected.
+    pub fn blocked(&self) -> Vec<Blocked> {
+        self.shared.blocked.lock().unwrap().iter().cloned().collect()
+    }
+
+    /// Drop an app and refuse it (same address and device name) until
+    /// [`allow`](Self::allow)ed or the server restarts. False if `id` is gone.
+    pub fn disconnect(&self, id: u64) -> bool {
+        let sessions = self.shared.sessions.lock().unwrap();
+        let Some((info, _)) = sessions.get(&id) else { return false };
+        let b = Blocked { address: info.address, name: info.name.clone() };
+        for (i, kick) in sessions.values() {
+            if i.address == b.address && i.name == b.name {
+                let _ = kick.send(true);
+            }
+        }
+        log::info!("disconnected {} ({})", b.address, if b.name.is_empty() { "app" } else { &b.name });
+        self.shared.blocked.lock().unwrap().insert(b);
+        true
+    }
+
+    /// Let a disconnected app connect again.
+    pub fn allow(&self, b: &Blocked) {
+        self.shared.blocked.lock().unwrap().remove(b);
+        self.shared.clients_changed();
     }
     /// Stop listening and disconnect every app.
     pub fn stop(self) {
@@ -113,7 +186,16 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
     let (events, _) = broadcast::channel(BACKLOG);
     core.emit.add(Arc::new(Relay(events.clone())));
     let (stop, _) = tokio::sync::watch::channel(false);
-    let shared = Arc::new(Shared { core, cfg, events, clients: AtomicUsize::new(0), stop });
+    let shared = Arc::new(Shared {
+        core,
+        cfg,
+        events,
+        clients: AtomicUsize::new(0),
+        stop,
+        next_id: AtomicU64::new(1),
+        sessions: Mutex::default(),
+        blocked: Mutex::default(),
+    });
     let app = Router::new()
         .route("/ws", get(upgrade))
         .route("/", get(|| async { "Cue View server. Connect with the Cue View app." }))
@@ -172,6 +254,13 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
         },
         _ => return,
     };
+    // An app the operator disconnected is refused (slowly, like a wrong passcode).
+    let me = Blocked { address: peer.ip(), name: client.trim().to_string() };
+    if shared.blocked.lock().unwrap().contains(&me) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let _ = socket.send(text(json!({ "type": "error", "message": DISCONNECTED, "disconnected": true }))).await;
+        return;
+    }
 
     // 2. Subscribe before taking the snapshot so no change falls in between.
     let mut events = shared.events.subscribe();
@@ -182,9 +271,14 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
     if socket.send(text(welcome)).await.is_err() {
         return;
     }
+    let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
+    let (kick_tx, mut kick) = tokio::sync::watch::channel(false);
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let info = SessionInfo { id, name: client.trim().to_string(), address: peer.ip(), role, since };
+    shared.sessions.lock().unwrap().insert(id, (info, kick_tx));
     let n = shared.clients.fetch_add(1, Ordering::Relaxed) + 1;
     log::info!("{peer} connected as {role:?} ({}); {n} client(s)", if client.is_empty() { "app" } else { &client });
-    shared.core.emit.emit("server-clients", json!({ "count": n }));
+    shared.clients_changed();
 
     let mut ping = tokio::time::interval(PING_EVERY);
     let mut last_seen = Instant::now();
@@ -192,6 +286,11 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
     loop {
         tokio::select! {
             _ = stop.changed() => {
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+            _ = kick.changed() => {
+                let _ = socket.send(text(json!({ "type": "error", "message": DISCONNECTED, "disconnected": true }))).await;
                 let _ = socket.send(Message::Close(None)).await;
                 break;
             }
@@ -241,9 +340,10 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
             }
         }
     }
+    shared.sessions.lock().unwrap().remove(&id);
     let n = shared.clients.fetch_sub(1, Ordering::Relaxed) - 1;
     log::info!("{peer} disconnected; {n} client(s)");
-    shared.core.emit.emit("server-clients", json!({ "count": n }));
+    shared.clients_changed();
 }
 
 #[cfg(test)]

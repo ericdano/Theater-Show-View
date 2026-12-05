@@ -106,6 +106,26 @@ async fn apps_share_one_device_connection_and_notes() {
     // QLab was connected to exactly once, however many apps are watching.
     assert_eq!(*qlab_conns.lock().unwrap(), 1);
 
+    // The operator sees both apps and disconnects the crew iPad: it is refused
+    // from then on, not reconnected; the SM laptop (same address here) stays.
+    let apps = srv.sessions();
+    assert_eq!(apps.len(), 2);
+    let ipad = apps.iter().find(|i| i.name == "SL iPad").unwrap();
+    assert_eq!(ipad.role, Role::View);
+    assert!(srv.disconnect(ipad.id));
+    assert!(until(|| crew.status().state == "rejected", 5).await);
+    assert!(crew.status().detail.contains("Disconnected by the server"));
+    assert_eq!(sm.status().state, "live");
+    assert_eq!(srv.sessions().len(), 1);
+    assert_eq!(srv.blocked().len(), 1);
+    let again = RemoteClient::start(&addr, "crew", "SL iPad", Arc::new(Log::default()));
+    assert!(until(|| again.status().state == "rejected", 5).await, "still refused on reconnect");
+    again.stop();
+    srv.allow(&srv.blocked()[0]);
+    let back = RemoteClient::start(&addr, "crew", "SL iPad", Arc::new(Log::default()));
+    assert!(until(|| back.status().state == "live", 5).await, "allowed again");
+    back.stop();
+
     // Stopping the server disconnects apps; they go back to retrying.
     srv.stop();
     assert!(until(|| crew.status().state != "live", 5).await);

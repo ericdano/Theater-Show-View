@@ -243,7 +243,16 @@ impl RemoteClient {
                     let msg = msg.ok_or_else(|| Failure::Lost("server closed the connection".into()))?.map_err(lost)?;
                     last_rx = Instant::now();
                     match msg {
-                        Message::Text(t) => self.on_text(&t),
+                        Message::Text(t) => {
+                            // The server's operator disconnected this app: don't rush back.
+                            if let Ok(v) = serde_json::from_str::<Value>(&t)
+                                && v["type"] == "error"
+                                && v["disconnected"] == true
+                            {
+                                return Err(Failure::Rejected(v["message"].as_str().unwrap_or("refused").to_string()));
+                            }
+                            self.on_text(&t);
+                        }
                         Message::Close(_) => return Err(Failure::Lost("server closed the connection".into())),
                         _ => {}
                     }

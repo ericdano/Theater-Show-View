@@ -264,6 +264,39 @@ struct NotesFile {
 
 const NOTES_FORMAT: &str = "cueview-notes";
 
+/// Server mode: the apps connected now, and the ones disconnected (refused).
+#[tauri::command]
+async fn server_sessions(state: tauri::State<'_, AppState>) -> Result<Value, String> {
+    let backend = state.backend.lock().await;
+    match &*backend {
+        Backend::Local { share: Some(h), .. } => Ok(json!({ "sessions": h.sessions(), "blocked": h.blocked() })),
+        _ => Ok(json!({ "sessions": [], "blocked": [] })),
+    }
+}
+
+/// Server mode: drop a connected app and refuse it until allowed again.
+#[tauri::command]
+async fn server_disconnect(state: tauri::State<'_, AppState>, id: u64) -> Result<bool, String> {
+    let backend = state.backend.lock().await;
+    match &*backend {
+        Backend::Local { share: Some(h), .. } => Ok(h.disconnect(id)),
+        _ => Err("not sharing".into()),
+    }
+}
+
+/// Server mode: let a disconnected app connect again.
+#[tauri::command]
+async fn server_allow(state: tauri::State<'_, AppState>, blocked: server::Blocked) -> Result<(), String> {
+    let backend = state.backend.lock().await;
+    match &*backend {
+        Backend::Local { share: Some(h), .. } => {
+            h.allow(&blocked);
+            Ok(())
+        }
+        _ => Err("not sharing".into()),
+    }
+}
+
 #[tauri::command]
 async fn export_notes(state: tauri::State<'_, AppState>, path: String, scope: String, show: String) -> Result<usize, String> {
     let all = call(state, Request::GetState).await?;
@@ -325,7 +358,16 @@ pub fn run() {
             app.manage(state);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, get_status, save_settings, export_notes, import_notes])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            get_status,
+            save_settings,
+            export_notes,
+            import_notes,
+            server_sessions,
+            server_disconnect,
+            server_allow
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Cue View");
 }

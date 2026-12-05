@@ -26,6 +26,8 @@ export const app = $state({
   settingsOpen: false,
   /** The "Load notes from CSV" window. */
   csvImportOpen: false,
+  /** Bumped whenever an app connects to or leaves this server (server mode). */
+  serverClientsChanged: 0,
   /** Device whose settings form is open. */
   editingDeviceId: null as string | null,
 });
@@ -104,6 +106,7 @@ export async function start() {
     }),
     listen<{ count: number }>('server-clients', (e) => {
       if (app.status?.share) app.status.share.clients = e.payload.count;
+      app.serverClientsChanged++;
     }),
   ]);
   await refreshStatus();
