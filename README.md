@@ -19,7 +19,7 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
   - **Cue list** (one per device): read-only, following the cue on standby.
   - **Stage Crew notes**: the notes of every device together. *Now & next* shows a card per device with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later).
 
-  On a phone, panels stack full width in one scrolling column (Arrange moves them with ↑ ↓), and the device list opens over the page from the ☰ strip.
+  On a phone, panels stack full width in one scrolling column (Arrange moves them with ↑ ↓), and the device list opens over the page from the » button on the slim strip at the left.
 
   Press **Arrange** to move panels (drag the title bar, or arrow keys), resize them (drag the right edge, the bottom edge or the ◢ corner, or Shift+arrows), add and remove them, or switch what a panel shows. Text scales with each panel. The arrangement is saved on each crew device. Until someone arranges it, there's a Now & next panel per device across the top and Stage Crew notes across the bottom.
 
