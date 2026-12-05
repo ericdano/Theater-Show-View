@@ -8,6 +8,7 @@
   import { ago, CUE_COLOURS, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';
   import { smoothElapsed } from './countdown.svelte';
   import Splitter from './Splitter.svelte';
+  import { look } from './stageLook.svelte';
   import type { CueRow, Device, EosLive, QlabLive, TmixLive } from './types';
 
   let { device, split = $bindable(0.6), upcoming = 5 }: { device: Device; split?: number; upcoming?: number } = $props();
@@ -67,16 +68,51 @@
     return () => clearInterval(t);
   });
 
-  function timing(c: CueRow): { text: string; progress: number | null; paused: boolean } {
+  /** Time played and time left (null when the cue has no length, so only played is known). */
+  function timing(c: CueRow): { played: string; left: string | null; progress: number | null; paused: boolean } {
     if (isQlab) {
       const el = elapsedNow(c.id) ?? 0;
       const paused = qlive?.paused.includes(c.id) ?? false;
-      if (!c.duration) return { text: formatQlabTime(el), progress: null, paused };
-      return { text: '-' + formatQlabTime(Math.max(0, c.duration - el)), progress: Math.min(1, el / c.duration), paused };
+      if (!c.duration) return { played: formatQlabTime(el), left: null, progress: null, paused };
+      return {
+        played: formatQlabTime(el),
+        left: '-' + formatQlabTime(Math.max(0, c.duration - el)),
+        progress: Math.min(1, el / c.duration),
+        paused,
+      };
     }
     const pct = elive?.active?.id === c.id ? elive.active.percent : 0;
-    if (!c.duration) return { text: `${Math.round(pct * 100)}%`, progress: pct, paused: false };
-    return { text: '-' + formatTime(Math.max(0, c.duration * (1 - pct))), progress: pct, paused: false };
+    if (!c.duration) return { played: `${Math.round(pct * 100)}%`, left: null, progress: pct, paused: false };
+    return {
+      played: formatTime(c.duration * pct),
+      left: '-' + formatTime(Math.max(0, c.duration * (1 - pct))),
+      progress: pct,
+      paused: false,
+    };
+  }
+
+  /** Cues tapped to show the other time, until when (ms). */
+  let flipped = $state<Record<string, number>>({});
+  const FLIP_MS = 5000;
+  function flip(id: string) {
+    if (flipped[id]) {
+      delete flipped[id];
+      return;
+    }
+    const until = Date.now() + FLIP_MS;
+    flipped[id] = until;
+    setTimeout(() => {
+      if (flipped[id] === until) delete flipped[id];
+    }, FLIP_MS);
+  }
+
+  /** Which time a running cue shows: the setting, or the other one while tapped. */
+  function shown(c: CueRow, t: ReturnType<typeof timing>): { main: string; label: string; extra?: string } {
+    if (!t.left) return { main: t.played, label: 'played' };
+    const other = !!flipped[c.id];
+    if (look.time === 'both') return other ? { main: t.left, label: 'left' } : { main: t.played, label: '', extra: t.left };
+    const left = (look.time === 'left') !== other;
+    return left ? { main: t.left, label: other ? 'left' : '' } : { main: t.played, label: other ? 'played' : '' };
   }
 
   const length = (c: CueRow) => (c.duration ? (isQlab ? formatQlabTime(c.duration) : formatTime(c.duration)) : '');
@@ -100,12 +136,23 @@
       {:else}
         {#each runningCues.slice(0, MAX_RUNNING) as c (c.id)}
           {@const t = timing(c)}
-          <div class="run" class:paused={t.paused} class:group={c.isGroup}>
+          {@const v = shown(c, t)}
+          <button
+            class="run"
+            class:paused={t.paused}
+            class:group={c.isGroup}
+            class:flipped={!!flipped[c.id]}
+            onclick={() => flip(c.id)}
+            title={t.left ? 'Tap to see the other time' : ''}
+            aria-label="Cue {c.number} {cueName(c)}: {t.played} played{t.left ? `, ${t.left.slice(1)} left` : ''}"
+          >
             <span class="rn">{c.number}</span>
             <span class="rname">{cueName(c)}{t.paused ? ' (paused)' : ''}</span>
-            <span class="rtime">{t.text}</span>
+            <span class="rtime">
+              {v.main}{#if v.label}<small>{v.label}</small>{/if}{#if v.extra}<span class="extra">{v.extra}</span>{/if}
+            </span>
             {#if t.progress != null}<div class="bar"><div style:width="{t.progress * 100}%"></div></div>{/if}
-          </div>
+          </button>
         {:else}
           {#if eosDone}
             <div class="run done">
@@ -169,7 +216,16 @@
   .run.tmix { background: var(--s-card, #111); border-left: 6px solid transparent; }
   .rn { color: var(--warn); min-width: 3ch; font-variant-numeric: tabular-nums; }
   .rname, .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rtime { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+  .rtime { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .rtime small { font-size: 0.45em; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; margin-left: 0.35em; color: var(--dim); }
+  .rtime .extra { margin-left: 0.6em; font-weight: 400; opacity: 0.75; }
+  /* Running cues are buttons (tap to see the other time), drawn like the other rows. */
+  button.run { width: 100%; font-family: inherit; color: inherit; text-align: left; border: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button.run.flipped { box-shadow: inset 0 0 0 2px var(--accent); }
+  /* Keep the row colours under the app-wide button:hover. */
+  .crew button.run { background: var(--running); }
+  .crew button.run.group { background: color-mix(in srgb, var(--running) 50%, var(--s-panel, #050506)); }
+  .crew button.run.paused { background: color-mix(in srgb, var(--warn) 20%, var(--s-panel, #050506)); }
   .rtime.ago { font-weight: 400; color: var(--dim); font-size: 0.6em; }
   .run.paused .rtime { color: var(--warn); }
   .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--s-line, rgba(255, 255, 255, 0.08)); }

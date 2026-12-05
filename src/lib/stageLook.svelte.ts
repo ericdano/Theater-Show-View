@@ -1,4 +1,4 @@
-// Stage view display settings: colours and text size, chosen by each crew
+// Stage view display settings: colours, text size and running-cue times, chosen by each crew
 // member for their own screen and saved on this device only.
 
 export interface Colours {
@@ -65,21 +65,32 @@ export interface Look {
   colours: Colours;
   /** Text size, 1 = as designed. */
   scale: number;
+  /** Running cues: time left, time played, or both. A tap shows the other for a moment. */
+  time: TimeMode;
 }
+
+export type TimeMode = 'left' | 'played' | 'both';
+
+export const TIME_MODES: { mode: TimeMode; label: string }[] = [
+  { mode: 'left', label: 'Time left' },
+  { mode: 'played', label: 'Time played' },
+  { mode: 'both', label: 'Both' },
+];
 
 const KEY = 'cueview.stageLook';
 
 const isColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 
 function load(): Look {
-  const base: Look = { preset: 'dark', colours: { ...PRESETS[0].colours }, scale: 1 };
+  const base: Look = { preset: 'dark', colours: { ...PRESETS[0].colours }, scale: 1, time: 'left' };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (!s) return base;
     const colours = { ...base.colours };
     for (const { key } of COLOUR_LABELS) if (isColour(s.colours?.[key])) colours[key] = s.colours[key];
     const scale = typeof s.scale === 'number' && s.scale >= 0.6 && s.scale <= 2 ? s.scale : 1;
-    return { preset: typeof s.preset === 'string' ? s.preset : 'custom', colours, scale };
+    const time: TimeMode = TIME_MODES.some((t) => t.mode === s.time) ? s.time : 'left';
+    return { preset: typeof s.preset === 'string' ? s.preset : 'custom', colours, scale, time };
   } catch {
     return base;
   }
@@ -106,6 +117,7 @@ export function setColour(key: keyof Colours, value: string) {
 export function resetLook() {
   usePreset('dark');
   look.scale = 1;
+  look.time = 'left';
 }
 
 /**

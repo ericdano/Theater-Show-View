@@ -11,7 +11,7 @@
     COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, ROWS, addPanel, board, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices, raise,
     removePanel, resetBoard, saveBoard, type Panel, type PanelKind,
   } from './stage.svelte';
-  import { COLOUR_LABELS, PRESETS, look, lookStyle, resetLook, saveLook, setColour, usePreset } from './stageLook.svelte';
+  import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, usePreset } from './stageLook.svelte';
   import StageCrew from './StageCrew.svelte';
   import StageCues from './StageCues.svelte';
   import StageCrewNotes from './StageCrewNotes.svelte';
@@ -185,6 +185,13 @@
             <label><input type="color" value={look.colours[c.key]} oninput={(e) => setColour(c.key, e.currentTarget.value)} /> {c.label}</label>
           {/each}
         </div>
+        <div class="timemode" role="radiogroup" aria-label="Running cues show">
+          <span>Running cues show</span>
+          {#each TIME_MODES as t (t.mode)}
+            <button role="radio" aria-checked={look.time === t.mode} class:on={look.time === t.mode} onclick={() => (look.time = t.mode)}>{t.label}</button>
+          {/each}
+        </div>
+        <p class="dim small tip">Tap a running cue to see the other time for a few seconds.</p>
         <label class="size">
           Text size
           <input type="range" min="0.7" max="1.6" step="0.05" bind:value={look.scale} />
@@ -308,6 +315,11 @@
   .colours label, .size { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
   .colours input { width: 32px; height: 24px; padding: 0; border: none; background: none; }
   .size input { flex: 1; }
+  .timemode { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 13px; color: var(--text); }
+  .timemode span { margin-right: 6px; }
+  .timemode button { padding: 3px 9px; font-size: 13px; }
+  .timemode button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tip { margin: -4px 0 0; }
   .display .row { display: flex; align-items: center; gap: 8px; }
   .small { font-size: 12px; }
   header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--dim); font-size: 14px; flex-wrap: wrap; }
