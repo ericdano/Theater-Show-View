@@ -63,7 +63,7 @@ export interface QlabWorkspace {
   hasPasscode: boolean;
   /** Access QLab granted: 'view' | 'edit' | 'control' (QLab 5), '' (QLab 4). */
   access: string;
-  /** True when QLab won't push updates (view-only access) and Cue View polls. */
+  /** True when QLab won't push updates (view-only access) and Theater Show View polls. */
   polling: boolean;
   loading: number;
   lists: CueList[];
@@ -210,6 +210,6 @@ export interface AppStatus {
   remote: RemoteStatus | null;
   share: { running: boolean; port: number | null; clients: number; error: string } | null;
   addresses: { interface: string; address: string; prefix: number }[];
-  /** iOS: this app only connects to a Cue View server. */
+  /** iOS: this app only connects to a Theater Show View server. */
   clientOnly?: boolean;
 }

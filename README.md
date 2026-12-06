@@ -1,4 +1,4 @@
-# Cue View 2
+# Theater Show View
 
 A dashboard for everything in your show, rebuilt in Rust with [Tauri 2](https://tauri.app) for macOS, Windows and iOS.
 
@@ -9,7 +9,7 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 - **QLab 4 & 5**: workspaces (with passcodes), cue lists, groups, playhead, running cues with elapsed and remaining time, colors, cue notes.
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
-- **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Cue View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
+- **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
   - **Timed notes (QLab)**: a note can go up a set time into its cue (say 1:23 into a song). While the cue runs, the timed note is *Up next* with a countdown; when QLab's elapsed time passes it, it goes up. Several notes can share a cue.
@@ -23,9 +23,9 @@ This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electro
 
   Press **Arrange** to move panels (drag the title bar, or arrow keys), resize them (drag the right edge, the bottom edge or the ◢ corner, or Shift+arrows), add and remove them, or switch what a panel shows. Text scales with each panel. The arrangement is saved on each crew device. Until someone arranges it, there's a Now & next panel per device across the top and Stage Crew notes across the bottom.
 
-## Cue View server
+## Theater Show View server
 
-One computer talks to the show devices, and every other Cue View app connects to it:
+One computer talks to the show devices, and every other Theater Show View app connects to it:
 
 ```text
  lighting / show network (10.98.1.x)          general network (10.98.10.x)
@@ -34,7 +34,7 @@ One computer talks to the show devices, and every other Cue View app connects to
  └──┬───┘ └────┬─────┘                          └────┬─────┘ └────┬─────┘
     └──── one connection each ────┐       ┌──── TCP port 47100 ───┘
                               ┌───┴───────┴───┐
-                              │ Cue View      │
+                              │ Theater Show View      │
                               │ server        │
                               └───────────────┘
 ```
@@ -48,7 +48,7 @@ One computer talks to the show devices, and every other Cue View app connects to
 
 Two ways to run a server:
 
-1. **Any Cue View desktop app**: open Settings ▸ *Act as a Cue View server*.
+1. **Any Theater Show View desktop app**: open Settings ▸ *Act as a Theater Show View server*.
 2. **Headless** (rack Mac mini, Windows PC, Raspberry Pi):
 
    ```sh
@@ -71,34 +71,34 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 - Notes follow the cue's permanent ID, so renumbering cues doesn't break them.
 - If the operator jumps back in rehearsal, the note shown is the latest note at or before the cue that was fired.
 - A note can be marked **before the GO** (standby). It's flagged *Get ready* as soon as its cue is on standby, so crew can act before the GO, and becomes the current note when the cue fires. It never hides the note for a cue that's still running.
-- If Cue View opens mid-show, it works out the current note from the playhead.
+- If Theater Show View opens mid-show, it works out the current note from the playhead.
 - The next note and its cue number are always previewed.
 - A note with no text clears the screen from its cue on.
 - Tap a note in the list to show it now, as a manual override.
-- In QLab, a zero-length cue such as a Memo never registers as running. Cue View counts it as fired when the playhead steps from it to the next cue.
+- In QLab, a zero-length cue such as a Memo never registers as running. Theater Show View counts it as fired when the playhead steps from it to the next cue.
 
 ### Saving and loading notes
 
-Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes are saved per show (QLab workspace or Eos show file) to a `.cuenotes` file, which you can keep with the show files or copy to another Cue View server.
+Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes are saved per show (QLab workspace or Eos show file) to a `.cuenotes` file, which you can keep with the show files or copy to another Theater Show View server.
 
-When loading, choose **Replace** to swap out the show's current notes, or **Add** to merge them in. Loaded notes are matched to cues by cue ID first and by cue number second, so a file still works with a copy of the workspace. Cue View reports any notes it couldn't match. Loading needs edit access; saving needs only view access.
+When loading, choose **Replace** to swap out the show's current notes, or **Add** to merge them in. Loaded notes are matched to cues by cue ID first and by cue number second, so a file still works with a copy of the workspace. Theater Show View reports any notes it couldn't match. Loading needs edit access; saving needs only view access.
 
 ## TheatreMix
 
-Cue View uses TheatreMix's OSC API (UDP port 32000, nothing to turn on). It only listens: it never fires, moves or edits cues.
+Theater Show View uses TheatreMix's OSC API (UDP port 32000, nothing to turn on). It only listens: it never fires, moves or edits cues.
 
-TheatreMix reports cues as they fire, and nothing else. So Cue View shows:
+TheatreMix reports cues as they fire, and nothing else. So Theater Show View shows:
 - the cue that fired last, large, with its text, colour and how long ago;
 - every cue fired this session, latest first;
 - Stage Crew notes, attached by cue number. You can add a note at any cue number, even one that hasn't fired yet (*Add a Stage Crew note at cue …*). Like QLab and Eos notes, a note stays up until the next note's cue fires, and *Up next* shows the next note after the last cue.
 
-TheatreMix doesn't report its cue list, the next cue, DCA assignments or mutes, so Cue View can't show them. After connecting, it doesn't know the current cue until the next GO.
+TheatreMix doesn't report its cue list, the next cue, DCA assignments or mutes, so Theater Show View can't show them. After connecting, it doesn't know the current cue until the next GO.
 
-TheatreMix sends cue events to at most **five** programs. Crew devices should connect through a Cue View server, which uses one of the five for everyone. If TheatreMix refuses, Cue View says so and keeps retrying.
+TheatreMix sends cue events to at most **five** programs. Crew devices should connect through a Theater Show View server, which uses one of the five for everyone. If TheatreMix refuses, Theater Show View says so and keeps retrying.
 
 ## QLab access
 
-No QLab passcode is needed. Cue View only reads from QLab, so the view access QLab gives a connection without a passcode is enough. QLab doesn't push live updates to view-only connections, so Cue View asks for changes instead:
+No QLab passcode is needed. Theater Show View only reads from QLab, so the view access QLab gives a connection without a passcode is enough. QLab doesn't push live updates to view-only connections, so Theater Show View asks for changes instead:
 - the playhead and running cues 5 times a second;
 - the cue lists every few seconds;
 - cue details on a rolling cycle.
@@ -145,12 +145,12 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 
 ### iOS and iPadOS
 
-The iOS app (iPhone and iPad) is a **client only**: it connects to a Cue View server (enter its address) and never talks to QLab, Eos or TheatreMix itself. So it needs no Bonjour or multicast entitlement, only the Local Network permission, which it asks for on first launch.
+The iOS app (iPhone and iPad) is a **client only**: it connects to a Theater Show View server (enter its address) and never talks to QLab, Eos or TheatreMix itself. So it needs no Bonjour or multicast entitlement, only the Local Network permission, which it asks for on first launch.
 
 `scripts/build-ios.sh` builds it and installs it on a connected, paired iPad or iPhone. It signs with the team of the Apple Development certificate in your keychain; Xcode must be signed in to that account. `npm run tauri ios dev` runs it in the simulator.
 
 ## License
 
-Cue View 2 is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
+Theater Show View is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
 
 The original Electron code in `legacy/` remains under its upstream license (`LICENSE-upstream-GPLv2`).

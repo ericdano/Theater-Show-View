@@ -31,11 +31,11 @@
       <legend>This app</legend>
       <label class="radio">
         <input type="radio" bind:group={s.mode} value="client" />
-        <span><b>Connect to a Cue View server</b> (default)<br /><span class="dim">Shows the server's devices and notes. Devices are only contacted by the server.</span></span>
+        <span><b>Connect to a Theater Show View server</b> (default)<br /><span class="dim">Shows the server's devices and notes. Devices are only contacted by the server.</span></span>
       </label>
       <label class="radio">
         <input type="radio" bind:group={s.mode} value="standalone" />
-        <span><b>Connect to devices directly</b><br /><span class="dim">Talks to QLab and Eos itself. Can share them with other Cue View apps.</span></span>
+        <span><b>Connect to devices directly</b><br /><span class="dim">Talks to QLab and Eos itself. Can share them with other Theater Show View apps.</span></span>
       </label>
     </fieldset>
     {/if}
@@ -62,8 +62,8 @@
       </fieldset>
     {:else}
       <fieldset>
-        <legend>Share with other Cue View apps</legend>
-        <label class="check"><input type="checkbox" bind:checked={s.share.enabled} /> Act as a Cue View server</label>
+        <legend>Share with other Theater Show View apps</legend>
+        <label class="check"><input type="checkbox" bind:checked={s.share.enabled} /> Act as a Theater Show View server</label>
         {#if s.share.enabled}
           <div class="grid">
             <label>Server name <input bind:value={s.share.name} placeholder="e.g. FOH Mac mini" /></label>

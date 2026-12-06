@@ -143,7 +143,7 @@ export const removeDevice = (id: string) => call('remove_device', { id });
 
 /** Ask, then remove a device. Its notes are kept. */
 export async function confirmRemoveDevice(d: Device) {
-  if (await confirmAction(`Remove ${displayName(d)} from Cue View? Its Stage Crew notes are kept.`, 'Remove')) {
+  if (await confirmAction(`Remove ${displayName(d)} from Theater Show View? Its Stage Crew notes are kept.`, 'Remove')) {
     if (app.editingDeviceId === d.config.id) app.editingDeviceId = null;
     await removeDevice(d.config.id);
   }
@@ -177,7 +177,7 @@ export function hideFound(key: string, hide = true) {
 export function networkHint(detail: string | undefined): string {
   if (!detail) return '';
   if (/no route to host|os error 65|EHOSTUNREACH/i.test(detail) && /Mac/i.test(navigator.userAgent))
-    return 'macOS may be blocking Cue View from the local network. Turn it on in System Settings › Privacy & Security › Local Network, then quit and reopen Cue View.';
+    return 'macOS may be blocking Theater Show View from the local network. Turn it on in System Settings › Privacy & Security › Local Network, then quit and reopen Theater Show View.';
   return '';
 }
 export const reconnectDevice = (id: string) => call('reconnect_device', { id });
@@ -334,9 +334,9 @@ export async function saveSettings(settings: Settings) {
 export const setDeviceEnabled = (d: Device, enabled: boolean) => updateDevice({ ...d.config, enabled });
 
 export const confirmAction = (text: string, okLabel = 'OK') =>
-  ask(text, { title: 'Cue View', kind: 'warning', okLabel, cancelLabel: 'Cancel' });
+  ask(text, { title: 'Theater Show View', kind: 'warning', okLabel, cancelLabel: 'Cancel' });
 
-const NOTES_FILTER = [{ name: 'Cue View notes', extensions: ['cuenotes'] }];
+const NOTES_FILTER = [{ name: 'Theater Show View notes', extensions: ['cuenotes'] }];
 
 /** Save a show's Stage Crew notes to a .cuenotes file. */
 export async function exportNotes(scope: Scope) {
@@ -348,7 +348,7 @@ export async function exportNotes(scope: Scope) {
   if (!path) return;
   try {
     const n = await invoke<number>('export_notes', { path, scope: scope.id, show: scope.name });
-    await message(`Saved ${n} note${n === 1 ? '' : 's'}.`, { title: 'Cue View' });
+    await message(`Saved ${n} note${n === 1 ? '' : 's'}.`, { title: 'Theater Show View' });
   } catch (e) {
     app.error = String(e);
   }
@@ -376,7 +376,7 @@ export async function importNotes(scope: Scope) {
     if (r.byNumber) lines.push(`${r.byNumber} matched by cue number (this is a different copy of the show).`);
     if (r.skipped) lines.push(`${r.skipped} already here, skipped.`);
     if (r.unmatched.length) lines.push(`No matching cue for: ${r.unmatched.join(', ')}. These notes show “?” until you attach them to a cue.`);
-    await message(lines.join('\n\n'), { title: 'Cue View' });
+    await message(lines.join('\n\n'), { title: 'Theater Show View' });
   } catch (e) {
     app.error = String(e);
   }

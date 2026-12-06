@@ -43,7 +43,7 @@
   {#if live?.subscribeFailed}
     <div class="banner">
       TheatreMix refused to send cue events: it already sends them to five programs, its maximum. Close one of
-      them, or have crew connect through a Cue View server, which uses one connection for everyone. Retrying.
+      them, or have crew connect through a Theater Show View server, which uses one connection for everyone. Retrying.
     </div>
   {/if}
 
@@ -92,7 +92,7 @@
             </td>
           </tr>
         {:else}
-          <tr><td class="dim empty" colspan="5">No cues have fired since Cue View connected.</td></tr>
+          <tr><td class="dim empty" colspan="5">No cues have fired since Theater Show View connected.</td></tr>
         {/each}
       </tbody>
     </table>

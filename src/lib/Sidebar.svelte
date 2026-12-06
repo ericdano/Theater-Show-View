@@ -95,7 +95,7 @@
 {:else}
 <nav>
   <header>
-    <strong>Cue View</strong>
+    <strong>Theater Show View</strong>
     <span>
       <button class="icon" title="Collapse the device list (⌘B)" onclick={() => (layout.sidebarCollapsed = true)}>«</button>
       {#if canEdit()}<button class="icon" title="Add a device by address" onclick={() => (adding = !adding)}>＋</button>{/if}
@@ -231,7 +231,9 @@
   .rail-dev.on { background: #2e3440; }
   .abbr { font-size: 10px; color: var(--dim); max-width: 34px; overflow: hidden; }
   .srv { margin: 2px 0 4px; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 12px 8px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 12px 8px; }
+  header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header span { flex: none; }
   h4 { display: flex; justify-content: space-between; align-items: center; margin: 18px 12px 4px; color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
   ul { list-style: none; margin: 0; padding: 0 6px; }
   form { display: grid; gap: 6px; padding: 0 12px 12px; }

@@ -4,11 +4,11 @@
 //! name, `/thump` is a heartbeat, and after `/subscribe` (renewed at half its
 //! expiry) it sends `/cuefired {number} {text} [colour]` whenever a cue fires.
 //! It does not report its cue list, the next cue, or which cue is current, so
-//! Cue View shows the cues it has seen fire, most recent first, and the cue
+//! Theater Show View shows the cues it has seen fire, most recent first, and the cue
 //! that fired last. Cues are identified by number, so Stage Crew notes can be
 //! attached to any cue number, seen or not.
 //!
-//! TheatreMix notifies at most five subscribers. A Cue View server uses one and
+//! TheatreMix notifies at most five subscribers. A Theater Show View server uses one and
 //! relays to every crew app.
 
 use std::collections::BTreeMap;

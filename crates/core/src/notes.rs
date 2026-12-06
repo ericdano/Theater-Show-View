@@ -13,7 +13,7 @@
 //!   the GO: the UI flags it when its cue reaches standby. It still only
 //!   becomes the note in effect when its cue fires, so it never hides the note
 //!   for the cue that is running.
-//! * When Cue View connects mid-show and nothing has fired yet, the note is
+//! * When Theater Show View connects mid-show and nothing has fired yet, the note is
 //!   inferred from the playhead (marked `inferred`).
 //! * A note can be **timed**: `at` seconds into its cue (QLab, which reports
 //!   elapsed time). It goes up when the running cue's elapsed time passes
@@ -536,7 +536,7 @@ mod tests {
         timed(&n, &e, "t20", 20.0);
         let list = List { standby: None };
         fire(&n, &e, &list, "3");
-        // First elapsed report arrives 25 s in (e.g. Cue View connected mid-cue).
+        // First elapsed report arrives 25 s in (e.g. Theater Show View connected mid-cue).
         let a = progress(&n, &e, &Running { list, cue: "3".into(), elapsed: 25.0 }, None);
         assert_eq!(a.note_id.as_deref(), Some("t20"));
     }

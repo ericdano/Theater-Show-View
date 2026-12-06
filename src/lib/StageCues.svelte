@@ -55,7 +55,7 @@
         <span class="t">{clock(c.at)}</span>
       </div>
     {:else}
-      <p class="dim pad">No cues have fired since Cue View connected.</p>
+      <p class="dim pad">No cues have fired since Theater Show View connected.</p>
     {/each}
   {:else if !list}
     <p class="dim pad">No cues yet.</p>

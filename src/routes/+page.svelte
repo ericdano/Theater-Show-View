@@ -77,7 +77,7 @@
 {/snippet}
 
 {#if failed}
-  <div class="fatal">Cue View could not start: {failed}</div>
+  <div class="fatal">Theater Show View could not start: {failed}</div>
 {:else if app.stageMode}
   <StageView />
 {:else}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cue View",
+  "productName": "Theater Show View",
   "version": "2.0.0-alpha.2",
   "identifier": "com.cueview2.app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Cue View",
+        "title": "Theater Show View",
         "width": 1280,
         "height": 800,
         "minWidth": 480,

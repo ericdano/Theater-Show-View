@@ -65,7 +65,7 @@
   <div class="title">
     <h1>{displayName(device)}</h1>
     <span class="dim">
-      {#if qlabWs?.access === 'view'}<span class="ro" title="Cue View only reads from QLab, so view access is all it needs. Changes are checked several times a second.">read-only</span>{/if}
+      {#if qlabWs?.access === 'view'}<span class="ro" title="Theater Show View only reads from QLab, so view access is all it needs. Changes are checked several times a second.">read-only</span>{/if}
       {kindLabel(device.config.kind)}
       {device.structure?.version ? ` ${device.structure.version}` : ''} · {device.config.host}:{device.config.port}
     </span>
@@ -107,7 +107,7 @@
 
 {#if device.status.state === 'off'}
   <div class="banner off">
-    Disconnected. Cue View is not talking to this device{device.structure ? '; showing the last known cues' : ''}.
+    Disconnected. Theater Show View is not talking to this device{device.structure ? '; showing the last known cues' : ''}.
     {#if canEdit()}<button class="primary" onclick={() => setDeviceEnabled(device, true)}>Connect</button>{/if}
   </div>
 {:else if device.status.state !== 'live'}

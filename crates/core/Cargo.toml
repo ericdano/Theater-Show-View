@@ -1,6 +1,6 @@
 [package]
 name = "cueview-core"
-description = "Cue View engine: device connections, protocols, discovery, notes, server and client"
+description = "Theater Show View engine: device connections, protocols, discovery, notes, server and client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

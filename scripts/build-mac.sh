@@ -1,7 +1,7 @@
 #!/bin/sh
-# Build a universal (Apple silicon + Intel) Cue View for macOS, plus the
+# Build a universal (Apple silicon + Intel) Theater Show View for macOS, plus the
 # headless server, and package both into a disk image:
-#   target/universal-apple-darwin/release/bundle/dmg/Cue View_<version>_universal.dmg
+#   target/universal-apple-darwin/release/bundle/dmg/Theater Show View_<version>_universal.dmg
 # The image is made with hdiutil directly; Tauri's own DMG step scripts Finder,
 # which fails when Finder doesn't answer.
 #
@@ -33,7 +33,7 @@ version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json 
 bundle=target/universal-apple-darwin/release/bundle
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-cp -R "$bundle/macos/Cue View.app" "$stage/"
+cp -R "$bundle/macos/Theater Show View.app" "$stage/"
 ln -s /Applications "$stage/Applications"
 lipo -create -output "$stage/cueview-server" \
   target/aarch64-apple-darwin/release/cueview-server target/x86_64-apple-darwin/release/cueview-server
@@ -41,10 +41,10 @@ if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
   codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$stage/cueview-server"
 fi
 mkdir -p "$bundle/dmg"
-dmg="$bundle/dmg/Cue View_${version}_universal.dmg"
-hdiutil create -quiet -volname "Cue View" -srcfolder "$stage" -ov -format UDZO "$dmg"
+dmg="$bundle/dmg/Theater Show View_${version}_universal.dmg"
+hdiutil create -quiet -volname "Theater Show View" -srcfolder "$stage" -ov -format UDZO "$dmg"
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
-  codesign --verify --deep --strict "$bundle/macos/Cue View.app" && echo "Signature verified."
+  codesign --verify --deep --strict "$bundle/macos/Theater Show View.app" && echo "Signature verified."
 fi
 echo "Built $dmg"

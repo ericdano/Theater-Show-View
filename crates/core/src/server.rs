@@ -1,4 +1,4 @@
-//! Share a [`Core`] with Cue View apps over the network.
+//! Share a [`Core`] with Theater Show View apps over the network.
 //!
 //! Apps connect by address (no Bonjour or broadcast needed, so it works across
 //! routed subnets) with a WebSocket at `ws://<server>:<port>/ws` and speak JSON:
@@ -198,9 +198,9 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
     });
     let app = Router::new()
         .route("/ws", get(upgrade))
-        .route("/", get(|| async { "Cue View server. Connect with the Cue View app." }))
+        .route("/", get(|| async { "Theater Show View server. Connect with the Theater Show View app." }))
         .with_state(shared.clone());
-    log::info!("Cue View server listening on {addr}");
+    log::info!("Theater Show View server listening on {addr}");
     let task = crate::spawn(async move {
         if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await {
             log::error!("server stopped: {e}");

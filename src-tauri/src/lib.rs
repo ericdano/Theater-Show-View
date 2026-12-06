@@ -1,10 +1,10 @@
-//! Cue View app (macOS, Windows, iOS). The engine lives in `cueview-core`;
+//! Theater Show View app (macOS, Windows, iOS). The engine lives in `cueview-core`;
 //! this crate hosts it in a Tauri window and adds two network roles:
 //!
-//! * **Client** (default): connects to a Cue View server and shows its devices
+//! * **Client** (default): connects to a Theater Show View server and shows its devices
 //!   and notes; never contacts show devices itself.
 //! * **Standalone**: talks to devices itself. Optionally *shares* them with
-//!   other Cue View apps by running a server.
+//!   other Theater Show View apps by running a server.
 //!
 //! Switching mode applies immediately (no restart, which iOS can't do).
 
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
 
-/// The iOS (and any mobile) app is a client only: it connects to a Cue View
+/// The iOS (and any mobile) app is a client only: it connects to a Theater Show View
 /// server and never contacts show devices itself.
 const CLIENT_ONLY: bool = cfg!(mobile);
 
@@ -139,7 +139,7 @@ impl AppState {
                 if s.server_address.trim().is_empty() {
                     Backend::None
                 } else {
-                    let name = if s.device_name.is_empty() { "Cue View app" } else { &s.device_name };
+                    let name = if s.device_name.is_empty() { "Theater Show View app" } else { &s.device_name };
                     Backend::Remote(RemoteClient::start(&s.server_address, &s.server_passcode, name, emit.clone()))
                 }
             }
@@ -195,7 +195,7 @@ async fn start_share(core: Arc<Core>, s: &Share) -> Result<ServerHandle, String>
         listen: SocketAddr::new(ip, port),
         view_passcode: s.view_passcode.clone(),
         edit_passcode: s.edit_passcode.clone(),
-        name: if s.name.is_empty() { "Cue View".into() } else { s.name.clone() },
+        name: if s.name.is_empty() { "Theater Show View".into() } else { s.name.clone() },
     };
     server::start(core, cfg).await
 }
@@ -229,7 +229,7 @@ async fn call(state: tauri::State<'_, AppState>, req: Request) -> Result<Value, 
         }
         Backend::None => match req {
             Request::GetState => Ok(empty_state()),
-            _ => Err("not connected: enter the Cue View server's address in Settings".into()),
+            _ => Err("not connected: enter the Theater Show View server's address in Settings".into()),
         },
     }
 }
@@ -326,9 +326,9 @@ async fn import_notes(
     replace: bool,
 ) -> Result<Value, String> {
     let text = std::fs::read_to_string(&path).map_err(|e| format!("could not open {path}: {e}"))?;
-    let file: NotesFile = serde_json::from_str(&text).map_err(|e| format!("not a Cue View notes file: {e}"))?;
+    let file: NotesFile = serde_json::from_str(&text).map_err(|e| format!("not a Theater Show View notes file: {e}"))?;
     if file.format != NOTES_FORMAT {
-        return Err("not a Cue View notes file".into());
+        return Err("not a Theater Show View notes file".into());
     }
     call(state, Request::ImportNotes { notes: file.notes, scope, scope_name: show, replace }).await
 }
@@ -369,5 +369,5 @@ pub fn run() {
             server_allow
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Cue View");
+        .expect("error while running Theater Show View");
 }

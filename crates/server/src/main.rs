@@ -1,6 +1,6 @@
-//! Headless Cue View server.
+//! Headless Theater Show View server.
 //!
-//! Talks to QLab and Eos once, and relays everything to Cue View apps that
+//! Talks to QLab and Eos once, and relays everything to Theater Show View apps that
 //! connect to it by address. Devices and notes are managed from any app that
 //! connects with the edit passcode.
 //!
@@ -17,7 +17,7 @@ use cueview_core::server::{DEFAULT_PORT, ServerConfig};
 use cueview_core::{Core, CoreConfig};
 
 #[derive(Parser, Debug)]
-#[command(version, about = "Cue View server: one connection to each show device, relayed to every Cue View app")]
+#[command(version, about = "Theater Show View server: one connection to each show device, relayed to every Theater Show View app")]
 struct Args {
     /// Address to accept apps on (e.g. this server's address on the general network). Default: all.
     #[arg(long, default_value = "0.0.0.0", env = "CUEVIEW_LISTEN")]
@@ -49,7 +49,7 @@ struct Args {
     edit_passcode: String,
 
     /// Name shown in apps.
-    #[arg(long, default_value = "Cue View server", env = "CUEVIEW_NAME")]
+    #[arg(long, default_value = "Theater Show View server", env = "CUEVIEW_NAME")]
     name: String,
 }
 

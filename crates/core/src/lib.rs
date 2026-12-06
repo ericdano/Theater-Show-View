@@ -1,10 +1,10 @@
-//! Cue View engine, shared by the desktop/iOS app and the headless server.
+//! Theater Show View engine, shared by the desktop/iOS app and the headless server.
 //!
 //! * [`device`]: one connection task per show device, with heartbeat and reconnects.
 //! * [`qlab`], [`eos`]: protocol logic.
 //! * [`discovery`]: Bonjour + subnet sweep.
 //! * [`notes`]: Stage Crew notes bound to cues.
-//! * [`server`]: shares a [`Core`] with Cue View apps over the network.
+//! * [`server`]: shares a [`Core`] with Theater Show View apps over the network.
 //! * [`client`]: connects an app to a server instead of to devices.
 //!
 //! State leaves the engine only through [`Emit`] as named JSON events:

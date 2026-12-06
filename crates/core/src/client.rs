@@ -1,4 +1,4 @@
-//! Connect an app to a Cue View server instead of to show devices.
+//! Connect an app to a Theater Show View server instead of to show devices.
 //!
 //! The client forwards the server's events to the local UI unchanged, so the UI
 //! works the same in standalone and client mode. It reconnects with the same
@@ -120,7 +120,7 @@ impl RemoteClient {
                     "discovery": { "found": [], "scanning": false },
                 }));
             }
-            return Err(format!("not connected to the Cue View server at {}", self.address));
+            return Err(format!("not connected to the Theater Show View server at {}", self.address));
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
