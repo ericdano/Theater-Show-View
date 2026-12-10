@@ -61,9 +61,9 @@
         <th class="num">#</th>
         <th>Name</th>
         {#if isQlab}
-          <th class="t">Pre</th><th class="t">Action</th><th class="t">Post</th>
+          <th class="t opt">Pre</th><th class="t">Action</th><th class="t opt">Post</th>
         {:else}
-          <th class="t">Time</th><th class="t">Follow</th><th class="t">Hang</th><th class="f">Flags</th>
+          <th class="t">Time</th><th class="t opt">Follow</th><th class="t opt">Hang</th><th class="f opt">Flags</th>
         {/if}
       </tr>
     </thead>
@@ -99,14 +99,14 @@
             {#if p != null}<div class="bar"><div style:width="{p * 100}%"></div></div>{/if}
           </td>
           {#if isQlab}
-            <td class="t" class:zero={!c.preWait}>{formatQlabTime(c.preWait ?? 0)}</td>
+            <td class="t opt" class:zero={!c.preWait}>{formatQlabTime(c.preWait ?? 0)}</td>
             <td class="t" class:zero={!c.duration && !qlive?.elapsed[c.id]}>{remaining(c)}</td>
-            <td class="t" class:zero={!c.postWait}>{formatQlabTime(c.postWait ?? 0)}{c.continueMode === 1 ? ' ↓' : c.continueMode === 2 ? ' ↘' : ''}</td>
+            <td class="t opt" class:zero={!c.postWait}>{formatQlabTime(c.postWait ?? 0)}{c.continueMode === 1 ? ' ↓' : c.continueMode === 2 ? ' ↘' : ''}</td>
           {:else}
             <td class="t">{formatTime(c.duration)}</td>
-            <td class="t">{c.follow != null && c.follow >= 0 ? formatTime(c.follow) : ''}</td>
-            <td class="t">{c.hang != null && c.hang >= 0 ? formatTime(c.hang) : ''}</td>
-            <td class="f">{[c.mark && 'M', c.block && 'B', c.assert && 'A', (c.parts ?? 0) > 1 && 'P'].filter(Boolean).join(' ')}</td>
+            <td class="t opt">{c.follow != null && c.follow >= 0 ? formatTime(c.follow) : ''}</td>
+            <td class="t opt">{c.hang != null && c.hang >= 0 ? formatTime(c.hang) : ''}</td>
+            <td class="f opt">{[c.mark && 'M', c.block && 'B', c.assert && 'A', (c.parts ?? 0) > 1 && 'P'].filter(Boolean).join(' ')}</td>
           {/if}
         </tr>
       {:else}
@@ -144,4 +144,12 @@
   .note-btn.has { color: var(--warn); }
   .note-btn.current { color: var(--accent); }
   .empty { text-align: center; padding: 30px; }
+  /* Phone: keep the cue name readable; drop the secondary timing columns. */
+  @media (max-width: 700px) {
+    .opt { display: none; }
+    .n { width: 28px; }
+    .num { width: 52px; }
+    .t { width: 72px; }
+    table { font-size: 14px; }
+  }
 </style>

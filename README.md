@@ -83,6 +83,12 @@ Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes
 
 When loading, choose **Replace** to swap out the show's current notes, or **Add** to merge them in. Loaded notes are matched to cues by cue ID first and by cue number second, so a file still works with a copy of the workspace. Theater Show View reports any notes it couldn't match. Loading needs edit access; saving needs only view access.
 
+Notes added or edited on iPads and iPhones are stored by the server (the computer sharing its devices, or `cueview-server`), together with everyone else's, and saved there as they change. To back up or move **every** show's notes at once, use **Settings ▸ Stage Crew notes ▸ Save all notes…** and **Load all notes…**. Each show's notes go back to that show; notes for a show that isn't connected yet wait until it connects.
+
+## Demo show
+
+**Try the demo** on the connect screen (or **Settings ▸ Demo show**) runs a simulated QLab workspace and Eos console inside the app, on the loopback interface, with a short scripted show and Stage Crew notes. It uses the normal device connections, so everything works as with real equipment, but nothing touches the network and nothing is saved. It's there for App Review and for trying the app; see `crates/core/src/demo.rs`.
+
 ## TheatreMix
 
 Theater Show View uses TheatreMix's OSC API (UDP port 32000, nothing to turn on). It only listens: it never fires, moves or edits cues.
@@ -148,6 +154,10 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 The iOS app (iPhone and iPad) is a **client only**: it connects to a Theater Show View server (enter its address) and never talks to QLab, Eos or TheatreMix itself. So it needs no Bonjour or multicast entitlement, only the Local Network permission, which it asks for on first launch.
 
 `scripts/build-ios.sh` builds it and installs it on a connected, paired iPad or iPhone. It signs with the team of the Apple Development certificate in your keychain; Xcode must be signed in to that account. `npm run tauri ios dev` runs it in the simulator.
+
+### App Store
+
+`docs/app-store.md` holds the App Store listing text, review notes and checklist; `docs/privacy.md` is the privacy policy. The iOS app ships a privacy manifest (`src-tauri/gen/apple/PrivacyInfo.xcprivacy`) and the licenses of the libraries it's built with (`static/licenses.txt`, shown under Settings ▸ About). Re-run `python3 scripts/licenses.py` after changing dependencies.
 
 ## License
 

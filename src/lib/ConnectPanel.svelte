@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, saveSettings } from './store.svelte';
+  import { app, saveSettings, startDemo } from './store.svelte';
 
   const settings = $derived(app.status!.settings);
   const remote = $derived(app.status!.remote);
@@ -52,6 +52,11 @@
     <label>Name for this device <input bind:value={name} placeholder="e.g. SL crew iPad" /></label>
     <button class="primary" type="submit" disabled={busy || !address.trim()}>Connect</button>
 
+    <div class="demo">
+      <span><b>No server here?</b> See how it works with a demo show: a simulated QLab and lighting console running cues, with Stage Crew notes.</span>
+      <button type="button" onclick={async () => { busy = true; await startDemo(); busy = false; }} disabled={busy}>Try the demo</button>
+    </div>
+
     {#if !app.status?.clientOnly}
     <hr />
     <button type="button" class="link" onclick={standalone} disabled={busy}>
@@ -70,6 +75,8 @@
   .state { padding: 8px 10px; border-radius: 8px; font-size: 14px; }
   .state.rejected, .state.waiting { background: #4a2420; color: #ffd0cb; }
   .state.connecting, .state.live { background: #3a2a14; color: #f3d9a4; }
+  .demo { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: #1e2f45; border: 1px solid #2f4a6a; font-size: 14px; }
+  .demo button { flex: none; }
   hr { border: none; border-top: 1px solid #3a3a3e; width: 100%; margin: 6px 0; }
   .link { background: none; border: none; color: var(--dim); text-decoration: underline; padding: 0; text-align: left; }
   .link:hover { color: var(--text); background: none; }

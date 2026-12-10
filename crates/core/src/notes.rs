@@ -178,7 +178,7 @@ impl Notes {
 
     /// Load notes into a show (`scope`), re-attaching each to a cue:
     /// by the cue's permanent id when the show is the same file, otherwise by
-    /// cue number. `replace` first removes the show's existing notes; otherwise
+    /// cue number. With no `cues` (show not connected) notes keep their cue. `replace` first removes the show's existing notes; otherwise
     /// notes identical to one already there are skipped.
     pub fn import(
         &self,
@@ -200,7 +200,10 @@ impl Notes {
             }
         }
         for mut n in incoming {
-            if let Some((id, num, name)) = cues.iter().find(|(id, _, _)| *id == n.cue_id) {
+            if cues.is_empty() && !n.cue_id.is_empty() {
+                // The show isn't connected (e.g. restoring a backup): keep the
+                // note's cue; it is matched when the show's cues load.
+            } else if let Some((id, num, name)) = cues.iter().find(|(id, _, _)| *id == n.cue_id) {
                 (n.cue_id, n.cue_number, n.cue_name) = (id.clone(), num.clone(), name.clone());
             } else if let Some((id, num, name)) =
                 cues.iter().find(|(_, num, _)| !num.is_empty() && *num == n.cue_number)

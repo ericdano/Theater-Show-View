@@ -5,6 +5,8 @@
 //!   and notes; never contacts show devices itself.
 //! * **Standalone**: talks to devices itself. Optionally *shares* them with
 //!   other Theater Show View apps by running a server.
+//! * **Demo**: a simulated QLab and Eos running a show inside the app (see
+//!   `cueview_core::demo`), so the app can be tried without a show network.
 //!
 //! Switching mode applies immediately (no restart, which iOS can't do).
 
@@ -27,7 +29,9 @@ const CLIENT_ONLY: bool = cfg!(mobile);
 /// Settings this build can't use are switched off.
 fn allowed(mut s: Settings) -> Settings {
     if CLIENT_ONLY {
-        s.mode = Mode::Client;
+        if s.mode == Mode::Standalone {
+            s.mode = Mode::Client;
+        }
         s.share.enabled = false;
     }
     s
@@ -51,6 +55,8 @@ enum Mode {
     /// contacted once. Talking to devices directly is a deliberate choice.
     #[default]
     Client,
+    /// A simulated show, nothing on the network (works on iOS too).
+    Demo,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -84,6 +90,7 @@ enum Backend {
     None,
     Local { core: Arc<Core>, share: Option<ServerHandle>, share_error: String },
     Remote(Arc<RemoteClient>),
+    Demo { core: Arc<Core>, _sim: cueview_core::demo::Demo },
 }
 
 struct AppState {
@@ -114,6 +121,10 @@ impl AppState {
                 core.shutdown();
             }
             Backend::Remote(c) => c.stop(),
+            Backend::Demo { core, _sim } => {
+                _sim.stop();
+                core.shutdown();
+            }
             Backend::None => {}
         }
         let emit = self.emit();
@@ -133,6 +144,13 @@ impl AppState {
                 };
                 emit.emit("resync", core.state());
                 Backend::Local { core, share, share_error }
+            }
+            Mode::Demo => {
+                // In memory only: nothing the demo does is saved.
+                let core = Core::start(CoreConfig { data_dir: None, networks: vec![], discovery: false }, vec![emit.clone()]);
+                let sim = cueview_core::demo::start(&core).await?;
+                emit.emit("resync", core.state());
+                Backend::Demo { core, _sim: sim }
             }
             Mode::Client => {
                 emit.emit("resync", empty_state());
@@ -167,6 +185,7 @@ impl AppState {
                 let st = c.status();
                 (st.role.unwrap_or(Role::View), Some(st), Value::Null)
             }
+            Backend::Demo { .. } => (Role::Edit, None, Value::Null),
             Backend::None => (Role::View, None, Value::Null),
         };
         json!({
@@ -176,6 +195,7 @@ impl AppState {
             "share": share,
             "addresses": local_addresses(),
             "clientOnly": CLIENT_ONLY,
+            "demo": matches!(&*backend, Backend::Demo { .. }),
         })
     }
 }
@@ -227,6 +247,16 @@ async fn call(state: tauri::State<'_, AppState>, req: Request) -> Result<Value, 
             drop(backend);
             c.request(req).await
         }
+        Backend::Demo { core, .. } => match req {
+            Request::AddDevice { .. } | Request::RemoveDevice { .. } | Request::UpdateDevice { .. } | Request::Rescan => {
+                Err("the demo show's devices can't be changed; leave the demo to use your own".into())
+            }
+            req => {
+                let core = core.clone();
+                drop(backend);
+                core.handle(req, Role::Edit).await
+            }
+        },
         Backend::None => match req {
             Request::GetState => Ok(empty_state()),
             _ => Err("not connected: enter the Theater Show View server's address in Settings".into()),
@@ -263,6 +293,17 @@ struct NotesFile {
 }
 
 const NOTES_FORMAT: &str = "cueview-notes";
+/// A backup of every show's notes: each note keeps its own show (`scope`).
+const ALL_NOTES_FORMAT: &str = "cueview-notes-all";
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn read_notes_file(path: &str) -> Result<NotesFile, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("could not open {path}: {e}"))?;
+    serde_json::from_str(&text).map_err(|e| format!("not a Theater Show View notes file: {e}"))
+}
 
 /// Server mode: the apps connected now, and the ones disconnected (refused).
 #[tauri::command]
@@ -309,7 +350,7 @@ async fn export_notes(state: tauri::State<'_, AppState>, path: String, scope: St
         format: NOTES_FORMAT.into(),
         version: 1,
         show,
-        saved_at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+        saved_at: now_secs(),
         notes,
     };
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
@@ -325,12 +366,42 @@ async fn import_notes(
     show: String,
     replace: bool,
 ) -> Result<Value, String> {
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("could not open {path}: {e}"))?;
-    let file: NotesFile = serde_json::from_str(&text).map_err(|e| format!("not a Theater Show View notes file: {e}"))?;
+    let file = read_notes_file(&path)?;
+    if file.format == ALL_NOTES_FORMAT {
+        return Err("this file holds the notes for every show: load it with Load all notes… in Settings".into());
+    }
     if file.format != NOTES_FORMAT {
         return Err("not a Theater Show View notes file".into());
     }
     call(state, Request::ImportNotes { notes: file.notes, scope, scope_name: show, replace }).await
+}
+
+/// Save every show's notes (all the notes this app or server holds) to one file.
+#[tauri::command]
+async fn export_all_notes(state: tauri::State<'_, AppState>, path: String) -> Result<Value, String> {
+    let all = call(state, Request::GetState).await?;
+    let mut notes: Vec<cueview_core::notes::Note> =
+        serde_json::from_value(all["notes"]["notes"].clone()).map_err(|e| e.to_string())?;
+    notes.sort_by(|a, b| a.scope_name.cmp(&b.scope_name).then(a.cue_number.cmp(&b.cue_number)));
+    let mut shows: Vec<&str> = notes.iter().map(|n| n.scope.as_str()).collect();
+    shows.sort_unstable();
+    shows.dedup();
+    let summary = json!({ "notes": notes.len(), "shows": shows.len() });
+    let file = NotesFile { format: ALL_NOTES_FORMAT.into(), version: 1, show: String::new(), saved_at: now_secs(), notes };
+    let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("could not save {path}: {e}"))?;
+    Ok(summary)
+}
+
+/// Load a file from [`export_all_notes`]: each show's notes go back to that show.
+/// A single show's file is loaded into the show it was saved from.
+#[tauri::command]
+async fn import_all_notes(state: tauri::State<'_, AppState>, path: String, replace: bool) -> Result<Value, String> {
+    let file = read_notes_file(&path)?;
+    if file.format != ALL_NOTES_FORMAT && file.format != NOTES_FORMAT {
+        return Err("not a Theater Show View notes file".into());
+    }
+    call(state, Request::RestoreNotes { notes: file.notes, replace }).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -364,6 +435,8 @@ pub fn run() {
             save_settings,
             export_notes,
             import_notes,
+            export_all_notes,
+            import_all_notes,
             server_sessions,
             server_disconnect,
             server_allow

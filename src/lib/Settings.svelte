@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { app, saveSettings } from './store.svelte';
+  import { app, canEdit, exportAllNotes, importAllNotes, saveSettings } from './store.svelte';
   import type { Settings } from './types';
+  import { getVersion } from '@tauri-apps/api/app';
 
   const status = $derived(app.status);
   // svelte-ignore state_referenced_locally
@@ -19,6 +20,20 @@
   }
 
   const port = $derived(status?.share?.port ?? (s.share.port || 47100));
+  // Notes held by the engine this app is using now (this computer, or the server).
+  const noteShows = $derived(new Set(app.notes.map((n) => n.scope)).size);
+
+  let version = $state('');
+  getVersion().then((v) => (version = v)).catch(() => {});
+  let licenses = $state<string | null>(null);
+  async function toggleLicenses() {
+    if (licenses !== null) return void (licenses = null);
+    try {
+      licenses = await (await fetch('/licenses.txt')).text();
+    } catch (e) {
+      licenses = `Could not load the license list: ${e}`;
+    }
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -26,19 +41,23 @@
   <form onsubmit={save}>
     <h2>Settings</h2>
 
-    {#if !status?.clientOnly}
     <fieldset>
       <legend>This app</legend>
       <label class="radio">
         <input type="radio" bind:group={s.mode} value="client" />
         <span><b>Connect to a Theater Show View server</b> (default)<br /><span class="dim">Shows the server's devices and notes. Devices are only contacted by the server.</span></span>
       </label>
+      {#if !status?.clientOnly}
       <label class="radio">
         <input type="radio" bind:group={s.mode} value="standalone" />
         <span><b>Connect to devices directly</b><br /><span class="dim">Talks to QLab and Eos itself. Can share them with other Theater Show View apps.</span></span>
       </label>
+      {/if}
+      <label class="radio">
+        <input type="radio" bind:group={s.mode} value="demo" />
+        <span><b>Demo show</b><br /><span class="dim">A simulated QLab and Eos running a short show, with Stage Crew notes. Uses no network; nothing is saved.</span></span>
+      </label>
     </fieldset>
-    {/if}
 
     {#if s.mode === 'client'}
       <fieldset>
@@ -60,7 +79,7 @@
           </p>
         {/if}
       </fieldset>
-    {:else}
+    {:else if s.mode === 'standalone'}
       <fieldset>
         <legend>Share with other Theater Show View apps</legend>
         <label class="check"><input type="checkbox" bind:checked={s.share.enabled} /> Act as a Theater Show View server</label>
@@ -105,6 +124,31 @@
       </fieldset>
     {/if}
 
+    {#if !status?.clientOnly && !status?.demo && (status?.settings.mode === 'standalone' || status?.remote?.state === 'live')}
+      <fieldset>
+        <legend>Stage Crew notes</legend>
+        <p class="small">
+          {status?.settings.mode === 'client' ? 'The server' : 'This computer'} holds every note, including those added from iPads and iPhones:
+          {app.notes.length} note{app.notes.length === 1 ? '' : 's'} for {noteShows} show{noteShows === 1 ? '' : 's'}.
+          {#if status?.settings.mode === 'standalone'}They're saved automatically as they change.{/if}
+        </p>
+        <div class="row">
+          <button type="button" onclick={exportAllNotes} disabled={app.notes.length === 0}>Save all notes…</button>
+          {#if canEdit()}<button type="button" onclick={importAllNotes}>Load all notes…</button>{/if}
+        </div>
+        <p class="dim small">One file with the notes for every show, for a backup or to move them to another computer. Save notes… in the notes panel saves just one show.</p>
+      </fieldset>
+    {/if}
+
+    <fieldset>
+      <legend>About</legend>
+      <p class="small">
+        Theater Show View {version} · free software under the GNU General Public License v3 or later.
+        Collects no data. <button type="button" class="linkish" onclick={toggleLicenses}>{licenses === null ? 'Open-source licenses' : 'Hide licenses'}</button>
+      </p>
+      {#if licenses !== null}<pre class="licenses">{licenses}</pre>{/if}
+    </fieldset>
+
     <div class="row">
       <span class="grow"></span>
       <button type="button" onclick={() => (app.settingsOpen = false)}>Cancel</button>
@@ -129,5 +173,8 @@
   .warn { margin: 0; color: var(--warn); font-size: 13px; }
   .small { font-size: 13px; margin: 0; }
   .row { display: flex; gap: 8px; }
+  .linkish { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
+  .linkish:hover { background: none; color: var(--text); }
+  .licenses { margin: 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font-size: 11px; color: var(--dim); background: #18181b; padding: 8px; border-radius: 8px; }
   .grow { flex: 1; }
 </style>

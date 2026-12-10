@@ -6,12 +6,14 @@
 //! * [`notes`]: Stage Crew notes bound to cues.
 //! * [`server`]: shares a [`Core`] with Theater Show View apps over the network.
 //! * [`client`]: connects an app to a server instead of to devices.
+//! * [`demo`]: a simulated QLab and Eos running a show, for trying the app.
 //!
 //! State leaves the engine only through [`Emit`] as named JSON events:
 //! `device-status`, `device-structure`, `device-live`, `device-name`,
 //! `device-removed`, `discovery`, `notes-changed`, `notes-active`.
 
 pub mod client;
+pub mod demo;
 pub mod device;
 pub mod discovery;
 pub mod eos;
@@ -108,6 +110,8 @@ pub enum Request {
     ActivateNote { scope: String, note_id: Option<String> },
     /// Load notes from a file into a show (see [`notes::Notes::import`]).
     ImportNotes { notes: Vec<Note>, scope: String, scope_name: String, replace: bool },
+    /// Load a backup of every show's notes, each into its own show.
+    RestoreNotes { notes: Vec<Note>, replace: bool },
 }
 
 impl Request {
@@ -230,6 +234,27 @@ impl Core {
                 let sum = self.notes.import(notes, &scope, &scope_name, &cues, replace, &emit);
                 self.devices.refresh_notes();
                 serde_json::to_value(sum).map_err(|e| e.to_string())
+            }
+            Request::RestoreNotes { notes, replace } => {
+                let mut shows: Vec<(String, String, Vec<Note>)> = Vec::new();
+                for n in notes {
+                    match shows.iter_mut().find(|(s, _, _)| *s == n.scope) {
+                        Some((_, _, v)) => v.push(n),
+                        None => shows.push((n.scope.clone(), n.scope_name.clone(), vec![n])),
+                    }
+                }
+                let mut total = notes::ImportSummary::default();
+                for (scope, name, notes) in &shows {
+                    let cues = self.cues_in_scope(scope);
+                    let s = self.notes.import(notes.clone(), scope, name, &cues, replace, &emit);
+                    total.imported += s.imported;
+                    total.by_number += s.by_number;
+                    total.skipped += s.skipped;
+                    total.removed += s.removed;
+                    total.unmatched.extend(s.unmatched.into_iter().map(|u| format!("{u} ({name})")));
+                }
+                self.devices.refresh_notes();
+                Ok(json!({ "shows": shows.len(), "summary": total }))
             }
         }
     }

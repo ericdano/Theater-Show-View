@@ -319,15 +319,32 @@ export function editNoteForCue(scope: Scope, cue: CueRow) {
       };
 }
 
+const BEFORE_DEMO_KEY = 'cueview.beforeDemo';
+
 export async function saveSettings(settings: Settings) {
   try {
     app.error = '';
+    const was = app.status?.settings.mode;
+    if (settings.mode === 'demo' && was && was !== 'demo') localStorage.setItem(BEFORE_DEMO_KEY, was);
     app.status = await invoke<AppStatus>('save_settings', { settings });
     return true;
   } catch (e) {
     app.error = String(e);
     return false;
   }
+}
+
+/** Run the built-in demo show (simulated QLab and Eos, nothing saved). */
+export async function startDemo() {
+  if (app.status) await saveSettings({ ...$state.snapshot(app.status.settings), mode: 'demo' });
+}
+
+/** Back to the mode used before the demo (iOS: connecting to a server). */
+export async function leaveDemo() {
+  if (!app.status) return;
+  const before = localStorage.getItem(BEFORE_DEMO_KEY);
+  const mode = before === 'standalone' && !app.status.clientOnly ? 'standalone' : 'client';
+  await saveSettings({ ...$state.snapshot(app.status.settings), mode });
 }
 
 /** Disconnect from a device (it stays in the list) or connect again. */
@@ -376,6 +393,48 @@ export async function importNotes(scope: Scope) {
     if (r.byNumber) lines.push(`${r.byNumber} matched by cue number (this is a different copy of the show).`);
     if (r.skipped) lines.push(`${r.skipped} already here, skipped.`);
     if (r.unmatched.length) lines.push(`No matching cue for: ${r.unmatched.join(', ')}. These notes show “?” until you attach them to a cue.`);
+    await message(lines.join('\n\n'), { title: 'Theater Show View' });
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+/** Save every show's notes (everything this app or its server holds) to one file. */
+export async function exportAllNotes() {
+  const day = new Date().toISOString().slice(0, 10);
+  const path = await save({ title: 'Save all Stage Crew notes', defaultPath: `All notes ${day}.cuenotes`, filters: NOTES_FILTER });
+  if (!path) return;
+  try {
+    const r = await invoke<{ notes: number; shows: number }>('export_all_notes', { path });
+    await message(`Saved ${r.notes} note${r.notes === 1 ? '' : 's'} for ${r.shows} show${r.shows === 1 ? '' : 's'}.`, { title: 'Theater Show View' });
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+/** Load a file of every show's notes; each show's notes go back to that show. */
+export async function importAllNotes() {
+  const path = await open({ title: 'Load all Stage Crew notes', filters: NOTES_FILTER, multiple: false, directory: false });
+  if (!path || Array.isArray(path)) return;
+  let replace = false;
+  if (app.notes.length > 0) {
+    replace = await ask(
+      "For each show in the file, replace that show's current notes with the file's, or add the file's notes to them? Shows not in the file are left alone.",
+      { title: 'Load all Stage Crew notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
+    );
+  }
+  try {
+    const r = await invoke<{ shows: number; summary: { imported: number; byNumber: number; unmatched: string[]; skipped: number; removed: number } }>(
+      'import_all_notes',
+      { path, replace },
+    );
+    const s = r.summary;
+    const lines = [`Loaded ${s.imported} note${s.imported === 1 ? '' : 's'} for ${r.shows} show${r.shows === 1 ? '' : 's'}.`];
+    if (s.removed) lines.push(`Replaced ${s.removed} existing note${s.removed === 1 ? '' : 's'}.`);
+    if (s.byNumber) lines.push(`${s.byNumber} matched by cue number (a different copy of the show).`);
+    if (s.skipped) lines.push(`${s.skipped} already here, skipped.`);
+    if (s.unmatched.length) lines.push(`No matching cue for: ${s.unmatched.join(', ')}.`);
+    lines.push("Notes for shows that aren't connected now appear when they connect.");
     await message(lines.join('\n\n'), { title: 'Theater Show View' });
   } catch (e) {
     app.error = String(e);

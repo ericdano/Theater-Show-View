@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     addDevice, app, canEdit, confirmRemoveDevice, deviceGroups, displayName, editDevice, foundKey, hiddenFound, hideFound,
-    kindLabel, networkHint, rescan, select,
+    kindLabel, leaveDemo, networkHint, rescan, select,
   } from './store.svelte';
   import type { Device, DeviceKind } from './types';
   import { layout } from './layout.svelte';
@@ -28,6 +28,9 @@
     return [...m.entries()].filter(([, ds]) => ds.length > 0);
   });
   const hasGroups = $derived(grouped.some(([g]) => g !== ''));
+  /** Devices can be added, edited and scanned for (not in the demo show). */
+  const manage = $derived(canEdit() && !app.status?.demo);
+
   /** A scan has run (or is running) since the app started. */
   let scanned = $state(false);
   $effect(() => {
@@ -98,7 +101,7 @@
     <strong>Theater Show View</strong>
     <span>
       <button class="icon" title="Collapse the device list (⌘B)" onclick={() => (layout.sidebarCollapsed = true)}>«</button>
-      {#if canEdit()}<button class="icon" title="Add a device by address" onclick={() => (adding = !adding)}>＋</button>{/if}
+      {#if manage}<button class="icon" title="Add a device by address" onclick={() => (adding = !adding)}>＋</button>{/if}
       <button class="icon" title="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
     </span>
   </header>
@@ -116,6 +119,11 @@
         <span class="dot connecting"></span> {r.state === 'waiting' ? `Can't reach ${r.address}, retrying` : `Connecting to ${r.address}…`}
       {/if}
     </button>
+  {:else if app.status?.demo}
+    <div class="server demo">
+      <span><b>Demo show</b><br /><span class="sub">Simulated QLab and Eos. Changes aren't saved.</span></span>
+      <button onclick={leaveDemo}>Leave</button>
+    </div>
   {:else if app.status?.share?.running}
     <ServerInfo />
   {:else if app.status?.share?.error}
@@ -164,7 +172,7 @@
               <span class="text">
                 <span class="name">{displayName(d)}</span>
                 <span class="sub">
-                  {kindLabel(d.config.kind)} · {d.config.host} · {statusText(d.status)}
+                  {kindLabel(d.config.kind)} · {app.status?.demo ? 'simulated' : d.config.host} · {statusText(d.status)}
                 </span>
                 {#if d.status.state !== 'live' && d.status.detail}
                   <span class="sub err">{d.status.detail}</span>
@@ -172,7 +180,7 @@
                 {#if hint}<span class="sub hintline">{hint}</span>{/if}
               </span>
             </button>
-            {#if canEdit()}
+            {#if manage}
               <span class="actions">
                 <button class="icon" title="Edit {displayName(d)}" aria-label="Edit {displayName(d)}" onclick={() => editDevice(d.config.id)}>✎</button>
                 <button class="icon" title="Remove {displayName(d)}" aria-label="Remove {displayName(d)}" onclick={() => confirmRemoveDevice(d)}>✕</button>
@@ -186,7 +194,7 @@
     <ul><li class="dim hint">No devices yet.</li></ul>
   {/each}
 
-  {#if canEdit()}
+  {#if manage}
   <h4>On the network</h4>
   <button class="scan" onclick={rescan} disabled={app.scanning} title="Look for QLab, Eos and TheatreMix on the local network">
     {app.scanning ? 'Scanning…' : 'Scan for devices'}
@@ -248,6 +256,8 @@
   .server.live { background: #1f3a22; border-color: #2c5a31; }
   .server.rejected, .server.waiting { background: #4a2420; border-color: #6a3430; }
   .server.connecting { background: #3a2a14; border-color: #5a4424; }
+  .server.demo { background: #1e2f45; border: 1px solid #2f4a6a; padding: 8px 10px; justify-content: space-between; }
+  .server.demo .sub { white-space: normal; }
   .found { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
   .hint { padding: 6px 8px; font-size: 13px; }
   .dev-row { position: relative; display: flex; align-items: flex-start; }

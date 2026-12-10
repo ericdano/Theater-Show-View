@@ -67,11 +67,11 @@
     <span class="dim">
       {#if qlabWs?.access === 'view'}<span class="ro" title="Theater Show View only reads from QLab, so view access is all it needs. Changes are checked several times a second.">read-only</span>{/if}
       {kindLabel(device.config.kind)}
-      {device.structure?.version ? ` ${device.structure.version}` : ''} · {device.config.host}:{device.config.port}
+      {device.structure?.version ? ` ${device.structure.version}` : ''} · {app.status?.demo ? 'simulated' : `${device.config.host}:${device.config.port}`}
     </span>
   </div>
   <span class="dot {device.status.state}" title={device.status.detail}></span>
-  {#if canEdit()}
+  {#if canEdit() && !app.status?.demo}
     {#if device.config.enabled}
       <button onclick={() => setDeviceEnabled(device, false)} title="Close the connection to this device (it stays in the list)">Disconnect</button>
     {:else}
@@ -80,7 +80,7 @@
   {/if}
   <button onclick={() => (app.stageMode = true)} title="Full-screen view for the stage crew: every device, arranged as crew like">Stage view</button>
   <button class:on={layout.notesVisible} title="Show or hide Stage Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
-  {#if canEdit()}<button class="icon" title="Device settings" onclick={() => editDevice(id)}>⚙</button>{/if}
+  {#if canEdit() && !app.status?.demo}<button class="icon" title="Device settings" onclick={() => editDevice(id)}>⚙</button>{/if}
 </header>
 
 {#if settings}

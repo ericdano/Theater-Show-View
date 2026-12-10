@@ -180,7 +180,7 @@ export interface Scope {
 export type Role = 'view' | 'edit';
 
 export interface Settings {
-  mode: 'standalone' | 'client';
+  mode: 'standalone' | 'client' | 'demo';
   serverAddress: string;
   serverPasscode: string;
   deviceName: string;
@@ -212,4 +212,6 @@ export interface AppStatus {
   addresses: { interface: string; address: string; prefix: number }[];
   /** iOS: this app only connects to a Theater Show View server. */
   clientOnly?: boolean;
+  /** Running the built-in demo show. */
+  demo?: boolean;
 }
