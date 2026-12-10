@@ -161,7 +161,9 @@
   header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #111; border-bottom: 1px solid var(--line); }
   .title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; }
   h1 { font-size: 18px; font-weight: 500; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .title span { font-size: 13px; white-space: nowrap; }
+  .title span { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Phone: the device's name matters; its version and address don't fit. */
+  @media (max-width: 700px) { .title > span.dim { display: none; } }
   button.on { background: #343438; }
   .settings { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
   .settings label { display: flex; flex-direction: column; gap: 3px; }

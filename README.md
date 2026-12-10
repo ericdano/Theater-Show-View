@@ -155,6 +155,10 @@ The iOS app (iPhone and iPad) is a **client only**: it connects to a Theater Sho
 
 `scripts/build-ios.sh` builds it and installs it on a connected, paired iPad or iPhone. It signs with the team of the Apple Development certificate in your keychain; Xcode must be signed in to that account. `npm run tauri ios dev` runs it in the simulator.
 
+### Android
+
+`scripts/build-android.sh` builds the Android app (the same client as iOS) and installs it on a connected phone or running emulator; `--bundle` builds the Play Store bundle. Setup and Play Store steps: `docs/android.md`.
+
 ### App Store
 
 `docs/app-store.md` holds the App Store listing text, review notes and checklist; `docs/privacy.md` is the privacy policy. The iOS app ships a privacy manifest (`src-tauri/gen/apple/PrivacyInfo.xcprivacy`) and the licenses of the libraries it's built with (`static/licenses.txt`, shown under Settings ▸ About). Re-run `python3 scripts/licenses.py` after changing dependencies.
