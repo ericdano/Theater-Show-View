@@ -4,6 +4,10 @@ A dashboard for everything in your show, rebuilt in Rust with [Tauri 2](https://
 
 This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electron). The original code is kept in [`legacy/`](legacy/) for reference and is tagged `electron-baseline`.
 
+## Download
+
+Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headless server, are on the [latest release](https://github.com/ericdano/Theater-Show-View/releases/latest). Help: [Theater Show View support](https://ericdano.github.io/Theater-Show-View-support/).
+
 ## What it does today
 
 - **QLab 4 & 5**: workspaces (with passcodes), cue lists, groups, playhead, running cues with elapsed and remaining time, colors, cue notes.
