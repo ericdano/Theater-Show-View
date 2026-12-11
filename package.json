@@ -1,6 +1,6 @@
 {
   "name": "cueview",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0",
   "description": "A dashboard for everything in your show",
   "type": "module",
   "scripts": {

@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "cueview"
-version = "2.0.0-alpha.2"
+version = "2.0.0"
 dependencies = [
  "cueview-core",
  "env_logger",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "cueview-core"
-version = "2.0.0-alpha.2"
+version = "2.0.0"
 dependencies = [
  "axum",
  "env_logger",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "cueview-server"
-version = "2.0.0-alpha.2"
+version = "2.0.0"
 dependencies = [
  "clap",
  "cueview-core",

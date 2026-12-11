@@ -8,6 +8,11 @@
 # Signing: uses APPLE_SIGNING_IDENTITY if set, otherwise the first
 # "Developer ID Application" certificate in the keychain. Set
 # APPLE_SIGNING_IDENTITY=- to build unsigned (ad hoc).
+#
+# Notarization: with ASC_KEY_ID and ASC_ISSUER_ID set (an App Store Connect
+# API key, its .p8 in ~/.appstoreconnect/private_keys/ or at ASC_KEY_PATH),
+# the signed disk image is sent to Apple's notary service and the ticket is
+# stapled to it, so it opens without Gatekeeper warnings. Needed for releases.
 set -eu
 cd "$(dirname "$0")/.."
 rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
@@ -46,5 +51,14 @@ hdiutil create -quiet -volname "Theater Show View" -srcfolder "$stage" -ov -form
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
   codesign --verify --deep --strict "$bundle/macos/Theater Show View.app" && echo "Signature verified."
+  if [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
+    key=${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8}
+    echo "Notarizing (usually a few minutes)..."
+    xcrun notarytool submit "$dmg" --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
+    xcrun stapler staple "$dmg"
+    spctl --assess --type open --context context:primary-signature -v "$dmg"
+  else
+    echo "Not notarized (set ASC_KEY_ID and ASC_ISSUER_ID to notarize)."
+  fi
 fi
 echo "Built $dmg"
