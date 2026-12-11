@@ -150,7 +150,7 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 
 ### iPad, iPhone and Android
 
-The iPad, iPhone and Android apps are clients of a Theater Show View server: they connect to one by its address and never talk to QLab, Eos or TheatreMix themselves. They are built from the same code, plus store packaging kept in a separate private repository. Support and privacy policy: https://ericdano.github.io/showview-support/
+The iPad, iPhone and Android apps are clients of a Theater Show View server: they connect to one by its address and never talk to QLab, Eos or TheatreMix themselves. They are built from the same code, plus store packaging kept in a separate private repository. Support and privacy policy: https://ericdano.github.io/Theater-Show-View-support/
 
 ## License
 
