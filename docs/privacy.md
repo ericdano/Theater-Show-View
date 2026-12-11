@@ -1,6 +1,6 @@
 # Theater Show View privacy policy
 
-*Last updated: 10 December 2026*
+*Last updated: 10 December 2026. Published at https://ericdano.github.io/showview-support/privacy.html (repo ericdano/showview-support); keep the two in step.*
 
 Theater Show View shows cues and Stage Crew notes from show-control equipment on your own theater network. It is built so that nothing about you or your show leaves that network.
 
@@ -44,4 +44,4 @@ If this policy changes, the new version will be posted at this address, with a n
 
 ## Contact
 
-Questions about this policy: CONTACT_EMAIL_HERE
+Questions about this policy: ericdannewitz@me.com
