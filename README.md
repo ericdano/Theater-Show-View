@@ -130,7 +130,6 @@ Set `RUST_LOG=cueview_core=trace` to log every OSC message sent and received.
 ### Test builds
 
 - **macOS**: `scripts/build-mac.sh` builds a universal app (Apple silicon and Intel) plus `cueview-server`, in `target/universal-apple-darwin/release/bundle/dmg/`.
-- **iPad / iPhone**: `scripts/build-ios.sh` (see [iOS and iPadOS](#ios-and-ipados)).
 - **Windows**: run the *Build Windows* workflow on GitHub (`gh workflow run build-windows.yml`); the installer and `cueview-server.exe` are attached to the run.
 
 On macOS the app asks for **Local Network** access on first launch. Without it, it can't find or reach devices, and connections fail with "No route to host". Turn it on in System Settings › Privacy & Security › Local Network.
@@ -149,19 +148,9 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `src-tauri/src/lib.rs` | App host: settings, standalone / client mode |
 | `src/lib/` | Svelte UI: sidebar, cue table, notes panel, stage view |
 
-### iOS and iPadOS
+### iPad, iPhone and Android
 
-The iOS app (iPhone and iPad) is a **client only**: it connects to a Theater Show View server (enter its address) and never talks to QLab, Eos or TheatreMix itself. So it needs no Bonjour or multicast entitlement, only the Local Network permission, which it asks for on first launch.
-
-`scripts/build-ios.sh` builds it and installs it on a connected, paired iPad or iPhone. It signs with the team of the Apple Development certificate in your keychain; Xcode must be signed in to that account. `npm run tauri ios dev` runs it in the simulator.
-
-### Android
-
-`scripts/build-android.sh` builds the Android app (the same client as iOS) and installs it on a connected phone or running emulator; `--bundle` builds the Play Store bundle. Setup and Play Store steps: `docs/android.md`.
-
-### App Store
-
-`docs/app-store.md` holds the App Store listing text, review notes and checklist; `docs/privacy.md` is the privacy policy. The iOS app ships a privacy manifest (`src-tauri/gen/apple/PrivacyInfo.xcprivacy`) and the licenses of the libraries it's built with (`static/licenses.txt`, shown under Settings ▸ About). Re-run `python3 scripts/licenses.py` after changing dependencies.
+The iPad, iPhone and Android apps are clients of a Theater Show View server: they connect to one by its address and never talk to QLab, Eos or TheatreMix themselves. They are built from the same code, plus store packaging kept in a separate private repository. Support and privacy policy: https://ericdano.github.io/showview-support/
 
 ## License
 
