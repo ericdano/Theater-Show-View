@@ -2,7 +2,7 @@
 
 A dashboard for everything in your show: a Rust program, built with [Tauri 2](https://tauri.app), for macOS, Windows and iOS.
 
-Theater Show View is inspired by [Cue View](https://github.com/stagehacks/Cue-View) (Electron). Cue View's code is kept in [`legacy/`](legacy/) for reference and is tagged `electron-baseline`.
+Theater Show View is inspired by [Cue View](https://github.com/stagehacks/Cue-View) (Electron).
 
 ## Download
 
@@ -159,5 +159,3 @@ The iPad, iPhone and Android apps are clients of a Theater Show View server: the
 ## License
 
 Theater Show View is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
-
-The original Electron code in `legacy/` remains under its upstream license (`LICENSE-upstream-GPLv2`).
