@@ -1,8 +1,8 @@
 # Theater Show View
 
-A dashboard for everything in your show, rebuilt in Rust with [Tauri 2](https://tauri.app) for macOS, Windows and iOS.
+A dashboard for everything in your show: a Rust program, built with [Tauri 2](https://tauri.app), for macOS, Windows and iOS.
 
-This is a rewrite of [Cue View](https://github.com/stagehacks/Cue-View) (Electron). The original code is kept in [`legacy/`](legacy/) for reference and is tagged `electron-baseline`.
+Theater Show View is inspired by [Cue View](https://github.com/stagehacks/Cue-View) (Electron). Cue View's code is kept in [`legacy/`](legacy/) for reference and is tagged `electron-baseline`.
 
 ## Download
 
