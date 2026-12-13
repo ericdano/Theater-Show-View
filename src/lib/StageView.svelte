@@ -265,7 +265,7 @@
         <div class="row"><span class="dim small">Saved on this device.</span><span class="grow"></span><button onclick={resetLook}>Reset</button></div>
       </div>
     </details>
-    <button onclick={() => (app.stageMode = false)}>Exit (Esc)</button>
+    <button onclick={() => (app.stageMode = false)}>{narrow ? 'Exit' : 'Exit (Esc)'}</button>
   </header>
 
   <div class="board" class:arranging={board.arranging} class:stack={narrow} bind:this={boardEl} style={lookStyle(look)}>
@@ -373,7 +373,11 @@
         {/if}
       </section>
     {:else}
-      <p class="empty dim">No devices yet. Add a device, then come back to Stage view.</p>
+      <p class="empty dim">
+        {#if !devices.length}No devices yet. Add a device, then come back to Stage view.
+        {:else if board.arranging}No panels on the board. Use Add panel to put some back, or Reset for one panel per device.
+        {:else}No panels on the board. Tap Arrange, then Add panel, or Reset for one panel per device.{/if}
+      </p>
     {/each}
   </div>
 </div>
@@ -463,5 +467,8 @@
   .stackgrip { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; z-index: 2; touch-action: none; cursor: ns-resize; display: flex; align-items: flex-end; justify-content: center; }
   .stackgrip span { width: 64px; height: 6px; margin-bottom: 6px; border-radius: 3px; background: var(--accent); opacity: 0.6; }
   .panel.dragging .stackgrip span { opacity: 1; }
-  .narrow header { padding: 6px 8px; gap: 6px; }
+  .narrow header { padding: 6px 8px; gap: 6px; position: relative; }
+  /* Phones: menus open full width under the header instead of off the left edge. */
+  .narrow .menu { position: static; }
+  .narrow .menubody { left: 8px; right: 8px; width: auto; min-width: 0; max-height: 75svh; overflow-y: auto; }
 </style>
