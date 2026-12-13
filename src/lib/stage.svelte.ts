@@ -39,6 +39,8 @@ export interface Panel {
   notesMode?: 'now' | 'all';
   /** "Now & next" panels: how many cues to list under Up next, the standby cue included. */
   upcoming?: number;
+  /** Phone (stacked) layout: panel height in % of the screen height, set by dragging its bottom edge. */
+  stackH?: number;
 }
 
 export const DEFAULT_UPCOMING = 5;

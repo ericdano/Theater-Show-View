@@ -43,6 +43,50 @@
     [p.x, p.y, o.x, o.y] = [o.x, o.y, p.x, p.y];
     if (p.x === o.x && p.y === o.y) p.y += dir; // same spot: nudge so the order changes
   }
+  /** Phone Arrange: drag a panel's bottom edge to set its height in the stack. */
+  const STACK_MIN = 15;
+  const STACK_MAX = 95;
+  function stackResize(e: PointerEvent, p: Panel) {
+    if (!board.arranging || !narrow) return;
+    e.preventDefault();
+    const sec = (e.currentTarget as HTMLElement).closest('section');
+    if (!sec) return;
+    const vh = window.innerHeight / 100;
+    const start = { y: e.clientY, h: sec.getBoundingClientRect().height / vh };
+    const id = e.pointerId;
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(id);
+    } catch {
+      /* the window listeners below still follow the pointer */
+    }
+    dragging = p.id;
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      p.stackH = Math.round(clamp(start.h + (ev.clientY - start.y) / vh, STACK_MIN, STACK_MAX));
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      dragging = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+  /** Keyboard alternative on the phone grip: up/down arrows change the height. */
+  function stackKey(e: KeyboardEvent, p: Panel) {
+    const d = { ArrowUp: -5, ArrowDown: 5 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const sec = (e.currentTarget as HTMLElement).closest('section');
+    const cur = p.stackH ?? (sec ? sec.getBoundingClientRect().height / (window.innerHeight / 100) : 40);
+    p.stackH = Math.round(clamp(cur + d, STACK_MIN, STACK_MAX));
+  }
+  const stackHeight = (p: Panel) =>
+    p.stackH ? `${p.stackH}svh` : `max(${coversDevices(p.kind) ? 320 : 260}px, ${p.h * 3.2}svh)`;
+
   /** Panel being moved or resized, for highlighting. */
   let dragging = $state<string | null>(null);
   /** A panel just added, highlighted for a moment so it's easy to spot. */
@@ -236,7 +280,7 @@
         style:left={narrow ? null : `${(p.x / COLS) * 100}%`}
         style:top={narrow ? null : `${(p.y / ROWS) * 100}%`}
         style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
-        style:height={narrow ? `max(${coversDevices(p.kind) ? 320 : 260}px, ${p.h * 3.2}svh)` : `${(p.h / ROWS) * 100}%`}
+        style:height={narrow ? stackHeight(p) : `${(p.h / ROWS) * 100}%`}
         aria-label={all ? 'Stage Crew notes' : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
@@ -312,6 +356,20 @@
           <div class="edge bottom" title="Drag to change the height" onpointerdown={(e) => drag(e, p, 'h')}></div>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="resize" title="Drag to resize" onpointerdown={(e) => drag(e, p, 'wh')}><span>◢</span></div>
+        {/if}
+        {#if board.arranging && narrow}
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+          <div
+            class="stackgrip"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Panel height: drag, or use the up and down arrow keys"
+            tabindex="0"
+            title="Drag to change the height"
+            onpointerdown={(e) => stackResize(e, p)}
+            onkeydown={(e) => stackKey(e, p)}
+            ondblclick={() => (p.stackH = undefined)}
+          ><span></span></div>
         {/if}
       </section>
     {:else}
@@ -402,5 +460,8 @@
   .board.stack .panel { position: relative; flex: none; width: 100%; padding: 0; }
   .board.stack .ptitle { cursor: default; flex-wrap: wrap; row-gap: 4px; touch-action: pan-y; }
   .board.stack .ptitle select { max-width: none; }
+  .stackgrip { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; z-index: 2; touch-action: none; cursor: ns-resize; display: flex; align-items: flex-end; justify-content: center; }
+  .stackgrip span { width: 64px; height: 6px; margin-bottom: 6px; border-radius: 3px; background: var(--accent); opacity: 0.6; }
+  .panel.dragging .stackgrip span { opacity: 1; }
   .narrow header { padding: 6px 8px; gap: 6px; }
 </style>
