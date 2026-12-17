@@ -193,6 +193,8 @@ export interface Settings {
     name: string;
   };
   networks: string[];
+  /** Desktop: don't look for new versions in the background. */
+  skipUpdateChecks: boolean;
 }
 
 export interface RemoteStatus {
@@ -214,4 +216,6 @@ export interface AppStatus {
   clientOnly?: boolean;
   /** Running the built-in demo show. */
   demo?: boolean;
+  /** How this build updates itself: Sparkle (macOS), the Tauri updater (Windows), or not at all. */
+  updates?: 'sparkle' | 'windows' | null;
 }

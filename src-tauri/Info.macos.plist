@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the macOS app's Info.plist by Tauri (bundle.macOS.infoPlist).
+     Sparkle auto-update: the feed is the appcast.xml attached to the latest
+     GitHub release (written by scripts/build-mac.sh). Updates are signed with
+     the EdDSA key in the login keychain, account "theatershowview". -->
+<plist version="1.0">
+<dict>
+  <key>SUFeedURL</key>
+  <string>https://github.com/ericdano/Theater-Show-View/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key>
+  <string>X9DaET7AK7zsDb70U2/4UaVFuQhmbKChOUU3EmYLMXQ=</string>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
+  <key>SUAllowsAutomaticUpdates</key>
+  <true/>
+  <key>SUScheduledCheckInterval</key>
+  <integer>3600</integer>
+</dict>
+</plist>

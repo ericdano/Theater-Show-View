@@ -22,6 +22,11 @@ use serde_json::{Value, json};
 use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
 
+#[cfg(target_os = "macos")]
+mod sparkle;
+#[cfg(windows)]
+mod updater;
+
 /// The iOS (and any mobile) app is a client only: it connects to a Theater Show View
 /// server and never contacts show devices itself.
 const CLIENT_ONLY: bool = cfg!(mobile);
@@ -84,6 +89,8 @@ struct Settings {
     share: Share,
     /// Standalone: only discover devices in these networks (CIDR); empty = all.
     networks: Vec<String>,
+    /// Desktop: don't look for new versions in the background.
+    skip_update_checks: bool,
 }
 
 enum Backend {
@@ -196,8 +203,21 @@ impl AppState {
             "addresses": local_addresses(),
             "clientOnly": CLIENT_ONLY,
             "demo": matches!(&*backend, Backend::Demo { .. }),
+            "updates": updates_kind(),
         })
     }
+}
+
+/// How this build updates itself: "sparkle" (macOS), "windows", or null.
+fn updates_kind() -> Value {
+    #[cfg(target_os = "macos")]
+    if sparkle::available() {
+        return json!("sparkle");
+    }
+    #[cfg(windows)]
+    return json!("windows");
+    #[allow(unreachable_code)]
+    Value::Null
 }
 
 fn empty_state() -> Value {
@@ -277,8 +297,43 @@ async fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) ->
         cueview_core::store::save_json(&p, &settings).map_err(|e| format!("could not save settings: {e}"))?;
     }
     *state.settings.lock().await = settings.clone();
+    #[cfg(target_os = "macos")]
+    {
+        let on = !settings.skip_update_checks;
+        let _ = state.app.run_on_main_thread(move || sparkle::set_automatic_checks(on));
+    }
     state.apply(&settings).await?;
     Ok(state.status().await)
+}
+
+/// Look for a newer version now. macOS: opens Sparkle's window (returns null).
+/// Windows: `{ version, notes }` of a newer version, or null when up to date.
+#[tauri::command]
+async fn check_for_updates(app: tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(target_os = "macos")]
+    if sparkle::available() {
+        app.run_on_main_thread(sparkle::check_for_updates).map_err(|e| e.to_string())?;
+        return Ok(Value::Null);
+    }
+    #[cfg(windows)]
+    return Ok(updater::check(&app).await?.unwrap_or(Value::Null));
+    #[allow(unreachable_code)]
+    {
+        let _ = app;
+        Err("this build doesn't update itself".into())
+    }
+}
+
+/// Windows: install the version the last check found (the app then restarts).
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    return updater::install(&app).await;
+    #[allow(unreachable_code)]
+    {
+        let _ = app;
+        Err("this build doesn't update itself".into())
+    }
 }
 
 /// A show's Stage Crew notes on disk (`*.cuenotes`, JSON).
@@ -404,11 +459,24 @@ async fn import_all_notes(state: tauri::State<'_, AppState>, path: String, repla
     call(state, Request::RestoreNotes { notes: file.notes, replace }).await
 }
 
+/// True while other apps are connected to this app's server (an update would
+/// restart the app and disconnect them). Also true if the backend is busy
+/// being switched, to err on the side of not interrupting.
+#[cfg(any(target_os = "macos", windows))]
+fn sharing_with_apps(app: &tauri::AppHandle) -> bool {
+    let Some(state) = app.try_state::<AppState>() else { return false };
+    let Ok(backend) = state.backend.try_lock() else { return true };
+    matches!(&*backend, Backend::Local { share: Some(h), .. } if h.clients() > 0)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -427,6 +495,21 @@ pub fn run() {
                 log::error!("settings: {e}");
             }
             app.manage(state);
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                sparkle::start(app.handle(), move || sharing_with_apps(&handle));
+                sparkle::set_automatic_checks(!settings.skip_update_checks);
+            }
+            #[cfg(windows)]
+            {
+                let (a, b) = (app.handle().clone(), app.handle().clone());
+                updater::start(
+                    app.handle(),
+                    move || a.state::<AppState>().settings.try_lock().map_or(true, |s| !s.skip_update_checks),
+                    move || sharing_with_apps(&b),
+                );
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -439,7 +522,9 @@ pub fn run() {
             import_all_notes,
             server_sessions,
             server_disconnect,
-            server_allow
+            server_allow,
+            check_for_updates,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running Theater Show View");

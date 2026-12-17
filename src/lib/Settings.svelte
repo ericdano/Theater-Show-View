@@ -2,6 +2,7 @@
   import { app, canEdit, exportAllNotes, importAllNotes, saveSettings } from './store.svelte';
   import type { Settings } from './types';
   import { getVersion } from '@tauri-apps/api/app';
+  import { checkForUpdates, installUpdate, updates } from './updates.svelte';
 
   const status = $derived(app.status);
   // svelte-ignore state_referenced_locally
@@ -140,6 +141,37 @@
       </fieldset>
     {/if}
 
+    {#if status?.updates}
+      <fieldset>
+        <legend>Updates</legend>
+        <label class="check">
+          <input type="checkbox" bind:checked={() => !s.skipUpdateChecks, (on) => (s.skipUpdateChecks = !on)} />
+          Check for new versions automatically
+        </label>
+        <p class="dim small">
+          Checks every hour, but not while other apps are connected to this one. Nothing is installed until you choose to.
+        </p>
+        <div class="row">
+          <button type="button" onclick={() => checkForUpdates(status.updates === 'sparkle')} disabled={updates.checking || updates.installing}>
+            {updates.checking ? 'Checking…' : 'Check for Updates Now'}
+          </button>
+          {#if status.updates === 'windows' && updates.available}
+            <button type="button" class="primary" onclick={installUpdate} disabled={updates.installing}>
+              {updates.installing ? 'Installing…' : `Install ${updates.available.version} and restart`}
+            </button>
+          {/if}
+        </div>
+        {#if updates.error}
+          <p class="warn">{updates.error}</p>
+        {:else if status.updates === 'windows' && updates.available}
+          <p class="small">Theater Show View {updates.available.version} is available (this is {version}).</p>
+          {#if updates.available.notes}<pre class="notes">{updates.available.notes}</pre>{/if}
+        {:else if updates.checked}
+          <p class="small">{updates.checked}</p>
+        {/if}
+      </fieldset>
+    {/if}
+
     <fieldset>
       <legend>About</legend>
       <p class="small">
@@ -176,5 +208,6 @@
   .linkish { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
   .linkish:hover { background: none; color: var(--text); }
   .licenses { margin: 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font-size: 11px; color: var(--dim); background: #18181b; padding: 8px; border-radius: 8px; }
+  .notes { margin: 0; max-height: 20vh; overflow: auto; white-space: pre-wrap; font: inherit; font-size: 13px; color: var(--dim); }
   .grow { flex: 1; }
 </style>

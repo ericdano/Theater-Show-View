@@ -25,3 +25,12 @@ tokio.workspace = true
 log.workspace = true
 env_logger.workspace = true
 if-addrs = "0.15"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Sparkle auto-update (see src/updates.rs).
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSDictionary", "NSError", "NSObject", "NSPathUtilities", "NSString"] }
+
+[target.'cfg(windows)'.dependencies]
+# Auto-update from GitHub releases (see src/updater.rs).
+tauri-plugin-updater = "2"

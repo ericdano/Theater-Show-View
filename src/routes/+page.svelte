@@ -11,6 +11,8 @@
   import Settings from '$lib/Settings.svelte';
   import ConnectPanel from '$lib/ConnectPanel.svelte';
   import Splitter from '$lib/Splitter.svelte';
+  import UpdateBanner from '$lib/UpdateBanner.svelte';
+  import { listenForUpdates } from '$lib/updates.svelte';
   import { DEFAULT_LAYOUT, DEFAULT_WIDE_FRACTION, layout, saveLayout } from '$lib/layout.svelte';
 
   let failed = $state('');
@@ -25,6 +27,7 @@
 
   onMount(() => {
     start().catch((e) => (failed = String(e)));
+    listenForUpdates().catch(() => {});
     const mq = window.matchMedia('(max-width: 700px)');
     narrow = mq.matches;
     // On a phone the device list opens over the page: start with it closed.
@@ -118,6 +121,9 @@
     {#if showNotes && !notesFirst}{@render notesSplit()}{@render notes()}{/if}
     </div>
   </main>
+{/if}
+{#if !failed}
+  <UpdateBanner />
 {/if}
 {#if app.settingsOpen && app.status}
   <Settings />
