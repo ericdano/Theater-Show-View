@@ -5,12 +5,13 @@
 //! connects with the edit passcode.
 //!
 //! ```text
-//! theater-view-server --data-dir /srv/cueview --network 10.98.1.0/24 --listen 10.98.10.5
-//! THEATERVIEW_EDIT_PASSCODE=sm THEATERVIEW_VIEW_PASSCODE=crew theater-view-server
+//! theatershowview-server --data-dir /srv/cueview --network 10.98.1.0/24 --listen 10.98.10.5
+//! THEATERSHOWVIEW_EDIT_PASSCODE=sm THEATERSHOWVIEW_VIEW_PASSCODE=crew theatershowview-server
 //! ```
 //!
-//! The program was called `cueview-server`, with `CUEVIEW_*` variables; those
-//! still work when the `THEATERVIEW_*` one isn't set.
+//! The program was called `cueview-server` (then `theater-view-server`), with
+//! `CUEVIEW_*` (then `THEATERVIEW_*`) variables; those still work when the
+//! `THEATERSHOWVIEW_*` one isn't set.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -23,21 +24,21 @@ use cueview_core::{Core, CoreConfig};
 #[command(version, about = "Theater Show View server: one connection to each show device, relayed to every Theater Show View app")]
 struct Args {
     /// Address to accept apps on (e.g. this server's address on the general network). Default: all.
-    #[arg(long, default_value = "0.0.0.0", env = "THEATERVIEW_LISTEN")]
+    #[arg(long, default_value = "0.0.0.0", env = "THEATERSHOWVIEW_LISTEN")]
     listen: IpAddr,
 
     /// Port apps connect to.
-    #[arg(long, default_value_t = DEFAULT_PORT, env = "THEATERVIEW_PORT")]
+    #[arg(long, default_value_t = DEFAULT_PORT, env = "THEATERSHOWVIEW_PORT")]
     port: u16,
 
-    /// Folder for devices.json and notes.json. Default: theater-view-data (or
-    /// cueview-data, the old default, if only that one exists).
-    #[arg(long, env = "THEATERVIEW_DATA_DIR")]
+    /// Folder for devices.json and notes.json. Default: theatershowview-data (or
+    /// theater-view-data or cueview-data, older defaults, if only one exists).
+    #[arg(long, env = "THEATERSHOWVIEW_DATA_DIR")]
     data_dir: Option<PathBuf>,
 
     /// Only discover devices in this network (repeatable), e.g. 10.98.1.0/24.
     /// Bonjour is then limited to interfaces in these networks.
-    #[arg(long = "network", value_name = "CIDR", env = "THEATERVIEW_NETWORKS", value_delimiter = ',')]
+    #[arg(long = "network", value_name = "CIDR", env = "THEATERSHOWVIEW_NETWORKS", value_delimiter = ',')]
     networks: Vec<String>,
 
     /// Turn device scanning off (add devices by address from an app). Scans only ever run when an app asks.
@@ -45,36 +46,41 @@ struct Args {
     no_discovery: bool,
 
     /// Passcode for watching. Prefer the environment variable: command lines are visible to other users.
-    #[arg(long, default_value = "", env = "THEATERVIEW_VIEW_PASSCODE", hide_env_values = true)]
+    #[arg(long, default_value = "", env = "THEATERSHOWVIEW_VIEW_PASSCODE", hide_env_values = true)]
     view_passcode: String,
 
     /// Passcode for editing notes and devices. If empty, anyone who may watch may also edit.
-    #[arg(long, default_value = "", env = "THEATERVIEW_EDIT_PASSCODE", hide_env_values = true)]
+    #[arg(long, default_value = "", env = "THEATERSHOWVIEW_EDIT_PASSCODE", hide_env_values = true)]
     edit_passcode: String,
 
     /// Name shown in apps.
-    #[arg(long, default_value = "Theater Show View server", env = "THEATERVIEW_NAME")]
+    #[arg(long, default_value = "Theater Show View server", env = "THEATERSHOWVIEW_NAME")]
     name: String,
 }
 
 /// Environment variables the server reads, without their prefix.
 const ENV_NAMES: [&str; 7] = ["LISTEN", "PORT", "DATA_DIR", "NETWORKS", "VIEW_PASSCODE", "EDIT_PASSCODE", "NAME"];
 
-/// Copy each old `CUEVIEW_*` variable to its `THEATERVIEW_*` name when that isn't set.
+/// Copy each old `THEATERVIEW_*` or `CUEVIEW_*` variable to its
+/// `THEATERSHOWVIEW_*` name when that isn't set.
 fn adopt_old_env_names() {
     for name in ENV_NAMES {
-        let new = format!("THEATERVIEW_{name}");
-        if std::env::var_os(&new).is_none()
-            && let Some(old) = std::env::var_os(format!("CUEVIEW_{name}"))
-        {
+        let new = format!("THEATERSHOWVIEW_{name}");
+        if std::env::var_os(&new).is_some() {
+            continue;
+        }
+        let old = std::env::var_os(format!("THEATERVIEW_{name}"))
+            .or_else(|| std::env::var_os(format!("CUEVIEW_{name}")));
+        if let Some(old) = old {
             // SAFETY: called first thing in main, before any other thread exists.
             unsafe { std::env::set_var(new, old) };
         }
     }
 }
 
-const DATA_DIR: &str = "theater-view-data";
-const OLD_DATA_DIR: &str = "cueview-data";
+const DATA_DIR: &str = "theatershowview-data";
+/// Earlier defaults, newest first.
+const OLD_DATA_DIRS: [&str; 2] = ["theater-view-data", "cueview-data"];
 
 fn main() {
     adopt_old_env_names();
@@ -97,8 +103,11 @@ async fn run(args: Args) -> Result<(), String> {
         log::info!("discovery limited to {}", list.join(", "));
     }
     let data_dir = args.data_dir.unwrap_or_else(|| {
-        let (new, old) = (PathBuf::from(DATA_DIR), PathBuf::from(OLD_DATA_DIR));
-        if !new.exists() && old.is_dir() { old } else { new }
+        let new = PathBuf::from(DATA_DIR);
+        if new.exists() {
+            return new;
+        }
+        OLD_DATA_DIRS.iter().map(PathBuf::from).find(|old| old.is_dir()).unwrap_or(new)
     });
     let core = Core::start(
         CoreConfig { data_dir: Some(data_dir), networks, discovery: !args.no_discovery },

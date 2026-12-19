@@ -1,5 +1,5 @@
 [package]
-name = "theater-view-server"
+name = "theatershowview-server"
 description = "Headless Theater Show View server: talks to show devices once and relays to Theater Show View apps"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 authors.workspace = true
 
 [[bin]]
-name = "theater-view-server"
+name = "theatershowview-server"
 path = "src/main.rs"
 
 [dependencies]

@@ -58,11 +58,11 @@ Two ways to run a server:
 2. **Headless** (rack Mac mini, Windows PC, Raspberry Pi):
 
    ```sh
-   THEATERVIEW_EDIT_PASSCODE=… THEATERVIEW_VIEW_PASSCODE=… \
-     theater-view-server --data-dir /srv/cueview --network 10.98.1.0/24
+   THEATERSHOWVIEW_EDIT_PASSCODE=… THEATERSHOWVIEW_VIEW_PASSCODE=… \
+     theatershowview-server --data-dir /srv/cueview --network 10.98.1.0/24
    ```
 
-   `theater-view-server --help` lists every option. Add devices from any app connected with the edit passcode.
+   `theatershowview-server --help` lists every option. Add devices from any app connected with the edit passcode.
 
 **Apps start in server mode by default.** On first launch the app asks for the server's address and passcode. Using a device on its own, talking to QLab and the consoles directly, is a deliberate switch: on that first screen, or later in Settings. This means a crew device left at its defaults never contacts a show device itself. A saved choice is kept.
 
@@ -89,7 +89,7 @@ Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes
 
 When loading, choose **Replace** to swap out the show's current notes, or **Add** to merge them in. Loaded notes are matched to cues by cue ID first and by cue number second, so a file still works with a copy of the workspace. Theater Show View reports any notes it couldn't match. Loading needs edit access; saving needs only view access.
 
-Notes added or edited on iPads and iPhones are stored by the server (the computer sharing its devices, or `theater-view-server`), together with everyone else's, and saved there as they change. To back up or move **every** show's notes at once, use **Settings ▸ Stage Crew notes ▸ Save all notes…** and **Load all notes…**. Each show's notes go back to that show; notes for a show that isn't connected yet wait until it connects.
+Notes added or edited on iPads and iPhones are stored by the server (the computer sharing its devices, or `theatershowview-server`), together with everyone else's, and saved there as they change. To back up or move **every** show's notes at once, use **Settings ▸ Stage Crew notes ▸ Save all notes…** and **Load all notes…**. Each show's notes go back to that show; notes for a show that isn't connected yet wait until it connects.
 
 ## Demo show
 
@@ -139,7 +139,7 @@ Requirements: Rust (stable), Node 20+.
 npm install
 npm run tauri dev                 # run the app
 cargo test --workspace            # unit tests + end-to-end reconnect and relay tests
-cargo run -p theater-view-server -- --help
+cargo run -p theatershowview-server -- --help
 cargo run -p cueview-core --example probe -- qlab 127.0.0.1 10   # connect and print what arrives
 cargo run -p cueview-core --example probe -- scan                # one discovery sweep
 cargo run -p cueview-core --example probe -- remote 127.0.0.1:47100 PASSCODE
@@ -149,8 +149,8 @@ Set `RUST_LOG=cueview_core=trace` to log every OSC message sent and received.
 
 ### Test builds
 
-- **macOS**: `scripts/build-mac.sh` builds a universal app (Apple silicon and Intel) plus `theater-view-server`, in `target/universal-apple-darwin/release/bundle/dmg/`.
-- **Windows**: run the *Build Windows* workflow on GitHub (`gh workflow run build-windows.yml`); the installer and `theater-view-server.exe` are attached to the run.
+- **macOS**: `scripts/build-mac.sh` builds a universal app (Apple silicon and Intel) plus `theatershowview-server`, in `target/universal-apple-darwin/release/bundle/dmg/`.
+- **Windows**: run the *Build Windows* workflow on GitHub (`gh workflow run build-windows.yml`); the installer and `theatershowview-server.exe` are attached to the run.
 
 On macOS the app asks for **Local Network** access on first launch. Without it, it can't find or reach devices, and connections fail with "No route to host". Turn it on in System Settings › Privacy & Security › Local Network.
 
@@ -165,7 +165,7 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `crates/core/src/server.rs`, `client.rs` | Sharing with other apps; connecting to a server |
 | `crates/core/src/video.rs` | Cameras: RTSP in, WebRTC out |
 | `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |
-| `crates/server/` | Headless `theater-view-server` |
+| `crates/server/` | Headless `theatershowview-server` |
 | `src-tauri/src/lib.rs` | App host: settings, standalone / client mode |
 | `src/lib/` | Svelte UI: sidebar, cue table, notes panel, stage view |
 

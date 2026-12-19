@@ -56,7 +56,7 @@ npm run tauri build -- --target universal-apple-darwin --bundles app \
   --config "{\"bundle\":{\"macOS\":{\"frameworks\":[\"$sparkle/Sparkle.framework\"]}}}"
 
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
-  cargo build --release -p theater-view-server --target "$t"
+  cargo build --release -p theatershowview-server --target "$t"
 done
 
 version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
@@ -80,10 +80,10 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-lipo -create -output "$stage/theater-view-server" \
-  target/aarch64-apple-darwin/release/theater-view-server target/x86_64-apple-darwin/release/theater-view-server
+lipo -create -output "$stage/theatershowview-server" \
+  target/aarch64-apple-darwin/release/theatershowview-server target/x86_64-apple-darwin/release/theatershowview-server
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-  codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$stage/theater-view-server"
+  codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$stage/theatershowview-server"
 fi
 mkdir -p "$bundle/dmg"
 dmg="$bundle/dmg/Theater Show View_${version}_universal.dmg"
