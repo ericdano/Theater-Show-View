@@ -1093,7 +1093,7 @@ dependencies = [
 
 [[package]]
 name = "cueview"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "cueview-core",
  "env_logger",
@@ -1113,7 +1113,7 @@ dependencies = [
 
 [[package]]
 name = "cueview-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "env_logger",
@@ -5516,7 +5516,7 @@ dependencies = [
 
 [[package]]
 name = "theater-view-server"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "clap",
  "cueview-core",
