@@ -7,10 +7,11 @@
 //! * [`server`]: shares a [`Core`] with Theater Show View apps over the network.
 //! * [`client`]: connects an app to a server instead of to devices.
 //! * [`demo`]: a simulated QLab and Eos running a show, for trying the app.
+//! * [`video`]: RTSP cameras relayed to apps over WebRTC.
 //!
 //! State leaves the engine only through [`Emit`] as named JSON events:
 //! `device-status`, `device-structure`, `device-live`, `device-name`,
-//! `device-removed`, `discovery`, `notes-changed`, `notes-active`.
+//! `device-removed`, `discovery`, `notes-changed`, `notes-active`, `cameras`.
 
 pub mod client;
 pub mod demo;
@@ -24,6 +25,7 @@ pub mod qlab;
 pub mod server;
 pub mod store;
 pub mod tmix;
+pub mod video;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -112,16 +114,24 @@ pub enum Request {
     ImportNotes { notes: Vec<Note>, scope: String, scope_name: String, replace: bool },
     /// Load a backup of every show's notes, each into its own show.
     RestoreNotes { notes: Vec<Note>, replace: bool },
+    /// Add an RTSP camera. Credentials may be given separately or in the address.
+    AddCamera { name: String, url: String, username: Option<String>, password: Option<String> },
+    /// Change a camera; `password: None` keeps the saved password.
+    UpdateCamera { id: String, name: String, url: String, username: Option<String>, password: Option<String> },
+    RemoveCamera { id: String },
+    /// Start watching a camera: a WebRTC offer (SDP) in, `{ session, answer }` out.
+    WatchCamera { id: String, offer: String },
+    StopWatching { session: String },
 }
 
 impl Request {
     pub fn needs_edit(&self) -> bool {
-        !matches!(self, Request::GetState)
+        !matches!(self, Request::GetState | Request::WatchCamera { .. } | Request::StopWatching { .. })
     }
 }
 
 pub struct CoreConfig {
-    /// Folder for devices.json and notes.json; `None` keeps everything in memory.
+    /// Folder for devices.json, notes.json and cameras.json; `None` keeps everything in memory.
     pub data_dir: Option<PathBuf>,
     /// Limit discovery to these networks (empty = all local networks).
     pub networks: Vec<net::Net>,
@@ -133,6 +143,7 @@ pub struct Core {
     pub devices: DeviceManager,
     pub notes: Arc<Notes>,
     pub discovery: Arc<Discovery>,
+    pub cameras: video::Cameras,
     pub emit: Arc<Fanout>,
 }
 
@@ -153,13 +164,15 @@ impl Core {
         let devices = DeviceManager::new(emit.clone(), notes.clone(), cfg.data_dir.as_ref().map(|d| d.join("devices.json")));
         devices.load();
         let discovery = Discovery::new(emit.clone(), cfg.networks, cfg.discovery);
-        Arc::new(Core { devices, notes, discovery, emit: fanout })
+        let cameras = video::Cameras::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("cameras.json")));
+        Arc::new(Core { devices, notes, discovery, cameras, emit: fanout })
     }
 
     /// Stop all device connections and discovery (used when switching modes).
     pub fn shutdown(&self) {
         self.devices.shutdown();
         self.discovery.stop();
+        self.cameras.shutdown();
     }
 
     /// (id, number, name) of every cue in a show, from the devices' current cue lists.
@@ -192,6 +205,7 @@ impl Core {
             "devices": self.devices.snapshots(),
             "notes": self.notes.state(),
             "discovery": self.discovery.state(),
+            "cameras": self.cameras.snapshot(),
         })
     }
 
@@ -255,6 +269,19 @@ impl Core {
                 }
                 self.devices.refresh_notes();
                 Ok(json!({ "shows": shows.len(), "summary": total }))
+            }
+            Request::AddCamera { name, url, username, password } => self
+                .cameras
+                .add(name, &url, username.unwrap_or_default(), password.unwrap_or_default())
+                .and_then(|c| serde_json::to_value(c).map_err(|e| e.to_string())),
+            Request::UpdateCamera { id, name, url, username, password } => {
+                self.cameras.update(&id, name, &url, username.unwrap_or_default(), password).and_then(ok)
+            }
+            Request::RemoveCamera { id } => self.cameras.remove(&id).and_then(ok),
+            Request::WatchCamera { id, offer } => self.cameras.watch(&id, &offer).await,
+            Request::StopWatching { session } => {
+                self.cameras.stop_watching(&session);
+                Ok(Value::Null)
             }
         }
     }

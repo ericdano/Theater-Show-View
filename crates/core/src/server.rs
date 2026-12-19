@@ -183,6 +183,8 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
         .await
         .map_err(|e| format!("could not listen on {}: {e}", cfg.listen))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    // Camera video goes to apps over UDP on the same port number.
+    core.cameras.set_udp_port(addr.port());
     let (events, _) = broadcast::channel(BACKLOG);
     core.emit.add(Arc::new(Relay(events.clone())));
     let (stop, _) = tokio::sync::watch::channel(false);
@@ -283,6 +285,8 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
     let mut ping = tokio::time::interval(PING_EVERY);
     let mut last_seen = Instant::now();
     let mut stop = shared.stop.subscribe();
+    // Cameras this app watches, stopped when it goes (rather than when the video times out).
+    let mut watching: Vec<String> = Vec::new();
     loop {
         tokio::select! {
             _ = stop.changed() => {
@@ -300,10 +304,21 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
                 match msg {
                     Message::Text(t) => {
                         let reply = match serde_json::from_str::<ClientMsg>(&t) {
-                            Ok(ClientMsg::Request { id, req }) => match shared.core.handle(req, role).await {
-                                Ok(result) => json!({ "type": "response", "id": id, "ok": true, "result": result }),
-                                Err(error) => json!({ "type": "response", "id": id, "ok": false, "error": error }),
-                            },
+                            Ok(ClientMsg::Request { id, req }) => {
+                                let watch = matches!(req, Request::WatchCamera { .. });
+                                if let Request::StopWatching { session } = &req {
+                                    watching.retain(|s| s != session);
+                                }
+                                match shared.core.handle(req, role).await {
+                                    Ok(result) => {
+                                        if watch && let Some(s) = result["session"].as_str() {
+                                            watching.push(s.to_string());
+                                        }
+                                        json!({ "type": "response", "id": id, "ok": true, "result": result })
+                                    }
+                                    Err(error) => json!({ "type": "response", "id": id, "ok": false, "error": error }),
+                                }
+                            }
                             Ok(ClientMsg::Hello { .. }) => continue,
                             Err(e) => json!({ "type": "error", "message": format!("bad message: {e}") }),
                         };
@@ -341,6 +356,9 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
         }
     }
     shared.sessions.lock().unwrap().remove(&id);
+    for s in watching {
+        shared.core.cameras.stop_watching(&s);
+    }
     let n = shared.clients.fetch_sub(1, Ordering::Relaxed) - 1;
     log::info!("{peer} disconnected; {n} client(s)");
     shared.clients_changed();

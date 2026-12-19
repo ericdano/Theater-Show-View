@@ -1,20 +1,22 @@
 <!--
   Full-screen view for the stage crew: a board of panels, each showing one
-  device ("Now & next", "Cue list"), or the Stage Crew notes of every device.
+  device ("Now & next", "Cue list"), the Stage Crew notes of every device, or
+  live video from a camera.
   In Arrange mode, panels can be moved (drag the title bar), resized (drag an
   edge or the corner), added and removed. Display sets colours and text size.
   Both are saved on this device, so each crew member keeps their own.
 -->
 <script lang="ts">
-  import { app, currentScope, displayName } from './store.svelte';
+  import { app, cameraName, currentScope, displayName } from './store.svelte';
   import {
-    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, ROWS, addPanel, board, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices, raise,
+    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, ROWS, addPanel, board, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices, raise,
     removePanel, resetBoard, saveBoard, type Panel, type PanelKind,
   } from './stage.svelte';
   import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, usePreset } from './stageLook.svelte';
   import StageCrew from './StageCrew.svelte';
   import StageCues from './StageCues.svelte';
   import StageCrewNotes from './StageCrewNotes.svelte';
+  import CameraView from './CameraView.svelte';
 
   const devices = $derived(Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))));
   // Until crew arrange something, show one "Now & next" panel per device.
@@ -84,8 +86,36 @@
     const cur = p.stackH ?? (sec ? sec.getBoundingClientRect().height / (window.innerHeight / 100) : 40);
     p.stackH = Math.round(clamp(cur + d, STACK_MIN, STACK_MAX));
   }
-  const stackHeight = (p: Panel) =>
-    p.stackH ? `${p.stackH}svh` : `max(${coversDevices(p.kind) ? 320 : 260}px, ${p.h * 3.2}svh)`;
+  const stackHeight = (p: Panel) => {
+    if (p.stackH) return `${p.stackH}svh`;
+    // A camera's picture, full width, plus its title bar.
+    const c = isCamera(p.kind) ? pictureSize(p) : null;
+    if (c) return `min(95svh, calc((100vw - 8px) * ${(c.h / c.w).toFixed(4)} + 34px))`;
+    return `max(${coversDevices(p.kind) ? 320 : 260}px, ${p.h * 3.2}svh)`;
+  };
+
+  /** A camera panel's picture size, once known. */
+  function pictureSize(p: Panel) {
+    const st = app.cameras.find((c) => c.id === p.cameraId)?.status;
+    return st && st.width && st.height ? { w: st.width, h: st.height } : null;
+  }
+
+  /** Size a camera panel to its picture: same width, height to match (narrower if it won't fit below). */
+  function fitPicture(p: Panel) {
+    const pic = pictureSize(p);
+    if (!pic || !boardEl) return;
+    const rect = boardEl.getBoundingClientRect();
+    const cw = rect.width / COLS;
+    const ch = rect.height / ROWS;
+    const chrome = 40; // title bar, borders and padding
+    const want = (((p.w * cw - 8) * pic.h) / pic.w + chrome) / ch;
+    if (Math.round(want) <= ROWS - p.y) {
+      p.h = clamp(Math.round(want), MIN_H, ROWS - p.y);
+    } else {
+      p.h = ROWS - p.y;
+      p.w = clamp(Math.round((((p.h * ch - chrome) * pic.w) / pic.h + 8) / cw), MIN_W, COLS - p.x);
+    }
+  }
 
   /** Panel being moved or resized, for highlighting. */
   let dragging = $state<string | null>(null);
@@ -121,18 +151,26 @@
   }
 
   let freshTimer: ReturnType<typeof setTimeout> | undefined;
-  function add(kind: PanelKind, deviceId = '') {
-    fresh = addPanel(devices, deviceId, kind);
+  function add(kind: PanelKind, deviceId = '', cameraId?: string) {
+    fresh = addPanel(devices, deviceId, kind, cameraId);
+    if (cameraId) {
+      const p = board.panels?.find((o) => o.id === fresh);
+      if (p) fitPicture(p);
+    }
     addOpen = false;
     clearTimeout(freshTimer);
     freshTimer = setTimeout(() => (fresh = null), 2000);
   }
 
-  /** Switching a panel between a device view and the all-devices notes view. */
+  /** Switching a panel between a device view, the all-devices notes view and a camera. */
   function setKind(p: Panel, k: PanelKind) {
     p.kind = k;
-    if (!coversDevices(k) && !app.devices[p.deviceId]) p.deviceId = devices[0]?.config.id ?? '';
+    if (isCamera(k)) {
+      if (!app.cameras.some((c) => c.id === p.cameraId)) p.cameraId = app.cameras[0]?.id;
+    } else if (!coversDevices(k) && !app.devices[p.deviceId]) p.deviceId = devices[0]?.config.id ?? '';
   }
+  /** Panel kinds offered for a panel: Camera only when there are cameras. */
+  const kindsFor = (p: Panel) => PANEL_KINDS.filter((k) => !k.camera || app.cameras.length || isCamera(p.kind));
 
   /** Notes panel device choice: absent `include` means every device, including later ones. */
   function toggleInclude(p: Panel, id: string, on: boolean) {
@@ -228,6 +266,12 @@
             <button onclick={() => add('crew', d.config.id)}><strong>Now &amp; next</strong><span class="dim">Running, standby and the cues after</span></button>
             <button onclick={() => add('cues', d.config.id)}><strong>Cue list</strong><span class="dim">The whole list, following standby</span></button>
           {/each}
+          {#if app.cameras.length}
+            <div class="mdev">Cameras</div>
+            {#each app.cameras as c (c.id)}
+              <button onclick={() => add('camera', '', c.id)}><strong>{cameraName(c)}</strong><span class="dim">Live video</span></button>
+            {/each}
+          {/if}
         </div>
       </details>
       <button onclick={resetBoard} title="One Now & next panel per device">Reset</button>
@@ -271,7 +315,9 @@
   <div class="board" class:arranging={board.arranging} class:stack={narrow} bind:this={boardEl} style={lookStyle(look)}>
     {#each ordered as p, i (p.id)}
       {@const all = coversDevices(p.kind)}
-      {@const d = all ? undefined : app.devices[p.deviceId]}
+      {@const camPanel = isCamera(p.kind)}
+      {@const cam = camPanel ? app.cameras.find((c) => c.id === p.cameraId) : undefined}
+      {@const d = all || camPanel ? undefined : app.devices[p.deviceId]}
       <section
         class="panel"
         class:dragging={dragging === p.id}
@@ -281,7 +327,8 @@
         style:top={narrow ? null : `${(p.y / ROWS) * 100}%`}
         style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
         style:height={narrow ? stackHeight(p) : `${(p.h / ROWS) * 100}%`}
-        aria-label={all ? 'Stage Crew notes' : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
+        class:campanel={camPanel}
+        aria-label={all ? 'Stage Crew notes' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
         <div
@@ -293,6 +340,14 @@
         >
           {#if all}
             <span class="pname">Stage Crew notes{p.include ? ` · ${p.include.length} of ${devices.length} devices` : ''}</span>
+          {:else if camPanel}
+            {#if cam}
+              {@const st = cam.status.state}
+              <span class="dot {st === 'live' ? 'live' : st === 'waiting' ? 'waiting' : 'connecting'}" title={st === 'live' ? 'Camera connected' : cam.status.detail || 'Connecting to the camera'}></span>
+              <span class="pname">{cameraName(cam)}</span>
+            {:else}
+              <span class="pname dim">Camera no longer available</span>
+            {/if}
           {:else if d}
             <span class="dot {d.status.state}" title={d.status.state === 'live' ? 'Connected' : d.status.detail || d.status.state}></span>
             <span class="pname">{displayName(d)}{currentScope(d) && currentScope(d)?.name !== displayName(d) ? ` · ${currentScope(d)?.name}` : ''}</span>
@@ -301,9 +356,16 @@
           {/if}
           {#if board.arranging}
             <select bind:value={() => p.kind, (k) => setKind(p, k)} aria-label="What this panel shows">
-              {#each PANEL_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
+              {#each kindsFor(p) as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
             </select>
-            {#if all}
+            {#if camPanel}
+              <select bind:value={p.cameraId} aria-label="Camera shown">
+                {#each app.cameras as c (c.id)}<option value={c.id}>{cameraName(c)}</option>{/each}
+              </select>
+              {#if !narrow}
+                <button class="fit" disabled={!pictureSize(p)} title={pictureSize(p) ? "Make the panel the picture's shape" : 'Available once the picture has arrived'} onclick={() => fitPicture(p)}>Fit</button>
+              {/if}
+            {:else if all}
               <select bind:value={() => p.notesMode ?? 'now', (v) => (p.notesMode = v)} aria-label="Which notes">
                 <option value="now">Now &amp; next</option>
                 <option value="all">Every note</option>
@@ -343,6 +405,8 @@
         {/if}
         <div class="pbody">
           {#if all}<StageCrewNotes panel={p} {devices} />
+          {:else if camPanel}
+            {#if p.cameraId}<CameraView cameraId={p.cameraId} />{/if}
           {:else if d}
             {#if p.kind === 'cues'}<StageCues device={d} />
             {:else}<StageCrew device={d} upcoming={p.upcoming ?? DEFAULT_UPCOMING} bind:split={() => p.split, (v) => setSplit(p, v)} />{/if}
@@ -434,6 +498,8 @@
   .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .kind { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
   .ptitle select { font-size: 12px; max-width: 30%; }
+  .ptitle .fit { font-size: 12px; padding: 2px 8px; }
+  .panel.campanel .pbody { background: #000; }
   .lost { background: #5a2420 !important; color: #ffd0cb; padding: 4px 10px; font-size: 13px; }
   /* Arrange controls keep the app's own colours, whatever the display colours. */
   .ptitle :is(select, button), .pick summary, .pickmenu label { color: #dcdcdc; }

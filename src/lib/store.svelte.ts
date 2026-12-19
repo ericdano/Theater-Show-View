@@ -5,11 +5,13 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
-  ActiveNote, AppStatus, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, Settings,
+  ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, Settings,
 } from './types';
 
 export const app = $state({
   devices: {} as Record<string, Device>,
+  /** RTSP cameras, in the order they were added. */
+  cameras: [] as Camera[],
   notes: [] as Note[],
   active: {} as Record<string, ActiveNote>,
   found: [] as Found[],
@@ -41,7 +43,10 @@ function applyState(s: {
   devices: Device[];
   notes: { notes: Note[]; active: Record<string, ActiveNote> };
   discovery: { found: Found[]; scanning: boolean };
+  /** Absent from servers older than camera support. */
+  cameras?: Camera[];
 }) {
+  app.cameras = s.cameras ?? [];
   const devices: Record<string, Device> = {};
   for (const d of s.devices) devices[d.config.id] = d;
   app.devices = devices;
@@ -94,6 +99,9 @@ export async function start() {
     }),
     listen<{ active: Record<string, ActiveNote> }>('notes-active', (e) => {
       app.active = e.payload.active;
+    }),
+    listen<{ cameras: Camera[] }>('cameras', (e) => {
+      app.cameras = e.payload.cameras;
     }),
     // Full state after switching mode or (re)connecting to a server.
     listen<Parameters<typeof applyState>[0]>('resync', (e) => applyState(e.payload)),
@@ -203,6 +211,27 @@ export const importNotesRequest = (notes: Note[], scope: Scope, replace: boolean
   call<ImportResult>('import_notes', { notes, scope: scope.id, scopeName: scope.name, replace });
 export const activateNote = (scope: string, noteId: string | null) =>
   call('activate_note', { scope, noteId });
+
+export async function addCamera(name: string, url: string, username: string, password: string) {
+  return call<Camera>('add_camera', { name, url, username, password });
+}
+/** `password` null keeps the saved one. */
+export const updateCamera = (id: string, name: string, url: string, username: string, password: string | null) =>
+  call('update_camera', { id, name, url, username, password });
+
+export async function confirmRemoveCamera(c: Camera) {
+  if (await confirmAction(`Remove the camera ${cameraName(c)}? Anyone watching it loses the picture.`, 'Remove')) {
+    await call('remove_camera', { id: c.id });
+  }
+}
+
+export const cameraName = (c: Camera) => c.name || c.url.replace(/^rtsp:\/\//, '');
+
+/** Ask the server (or this app) to send a camera's video: WebRTC offer in, answer out. Throws on failure. */
+export const watchCamera = (id: string, offer: string) =>
+  invoke<{ session: string; answer: string }>('call', { req: { cmd: 'watch_camera', id, offer } });
+export const stopWatching = (session: string) =>
+  invoke('call', { req: { cmd: 'stop_watching', session } }).catch(() => {});
 
 export function displayName(d: Device) {
   return d.config.name || d.defaultName || d.config.host;

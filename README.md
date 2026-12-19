@@ -13,6 +13,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **QLab 4 & 5**: workspaces (with passcodes), cue lists, groups, playhead, running cues with elapsed and remaining time, colors, cue notes.
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
+- **Cameras**: live video from RTSP cameras (H.264), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
@@ -21,6 +22,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **Stage view**: a board of panels crew arrange for themselves. Notes are kept in one place:
   - **Now & next** (one per device): what's running with time left, the cue on standby and the cues after it. Cues only.
   - **Cue list** (one per device): read-only, following the cue on standby.
+  - **Camera**: live video from one camera. The picture keeps its shape, fitted inside the panel; *Fit* (in Arrange) sizes the panel to the picture.
   - **Stage Crew notes**: the notes of every device together. *Now & next* shows a card per device with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later).
 
   On a phone, panels stack full width in one scrolling column (Arrange moves them with ↑ ↓), and the device list opens over the page from the » button on the slim strip at the left.
@@ -36,7 +38,7 @@ One computer talks to the show devices, and every other Theater Show View app co
  ┌──────┐ ┌──────────┐                          ┌──────────┐ ┌──────────┐
  │ QLab │ │ Eos      │                          │ SM laptop│ │ crew iPad│ …
  └──┬───┘ └────┬─────┘                          └────┬─────┘ └────┬─────┘
-    └──── one connection each ────┐       ┌──── TCP port 47100 ───┘
+    └──── one connection each ────┐       ┌──── port 47100 ───────┘
                               ┌───┴───────┴───┐
                               │ Theater Show View      │
                               │ server        │
@@ -44,7 +46,7 @@ One computer talks to the show devices, and every other Theater Show View app co
 ```
 
 - **Each console and QLab machine is contacted once**, however many apps are watching.
-- **Apps connect by the server's IP address** on TCP port 47100. Nothing relies on broadcast or Bonjour, so apps can sit on other routed subnets. Only that one port needs to be allowed through.
+- **Apps connect by the server's IP address** on TCP port 47100. Nothing relies on broadcast or Bonjour, so apps can sit on other routed subnets. Only that one port needs to be allowed through, plus UDP 47100 if crew watch [cameras](#cameras).
 - **Scans (Bonjour and the subnet sweep) can be limited to chosen networks**, such as `10.98.1.0/24`, so that traffic stays on the show network. A server with two network ports can also accept apps on just one of them.
 - **Notes live on the server**, so every iPad shows the same notes, and edits appear everywhere instantly.
 - **Two passcodes**: a *view* passcode for crew devices (watch only) and an *edit* passcode for SM/operators (notes and devices).
@@ -106,6 +108,20 @@ TheatreMix doesn't report its cue list, the next cue, DCA assignments or mutes, 
 
 TheatreMix sends cue events to at most **five** programs. Crew devices should connect through a Theater Show View server, which uses one of the five for everyone. If TheatreMix refuses, Theater Show View says so and keeps retrying.
 
+## Cameras
+
+Add an RTSP camera under **Cameras** in the device list (＋, edit passcode): a name and its `rtsp://` address, with a user name and password if the camera needs them. Crew then put it on their Stage view with **Arrange ▸ Add panel**, and ▶ next to a camera previews it.
+
+- **The server connects to each camera once, and only while someone is watching** (and for 15 seconds after the last viewer leaves). It sends the video to each watching app over WebRTC, without re-encoding it.
+- **The camera must send H.264.** H.265 isn't supported: switch the camera's stream to H.264. A camera's lower-resolution second stream is a good choice for iPads.
+- **The picture starts at the camera's next key frame.** A key frame (I-frame) interval of 1–2 seconds makes it start quickly.
+- **Video goes over UDP**, on the server's port number (47100 by default). Between routed networks, allow UDP 47100 to the server as well as TCP.
+- **Each watching app gets its own copy**, so ten iPads on a 2 Mbps stream use about 20 Mbps of Wi-Fi.
+- **The camera password stays on the server.** Apps see the camera's address without it.
+- There's no sound.
+
+The app's own server mode (*Act as a Theater Show View server*) relays cameras the same way, and a desktop app on its own can show cameras too.
+
 ## QLab access
 
 No QLab passcode is needed. Theater Show View only reads from QLab, so the view access QLab gives a connection without a passcode is enough. QLab doesn't push live updates to view-only connections, so Theater Show View asks for changes instead:
@@ -147,6 +163,7 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `crates/core/src/notes.rs` | Which note is in effect, next-note preview, storage |
 | `crates/core/src/discovery.rs`, `net.rs` | Bonjour + subnet sweep, network limits |
 | `crates/core/src/server.rs`, `client.rs` | Sharing with other apps; connecting to a server |
+| `crates/core/src/video.rs` | Cameras: RTSP in, WebRTC out |
 | `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |
 | `crates/server/` | Headless `theater-view-server` |
 | `src-tauri/src/lib.rs` | App host: settings, standalone / client mode |

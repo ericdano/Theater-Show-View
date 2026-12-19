@@ -6,6 +6,7 @@
   import type { Device, DeviceKind } from './types';
   import { layout } from './layout.svelte';
   import ServerInfo from './ServerInfo.svelte';
+  import CamerasList from './CamerasList.svelte';
 
   let { collapsed = false }: { collapsed?: boolean } = $props();
 
@@ -193,6 +194,8 @@
   {:else}
     <ul><li class="dim hint">No devices yet.</li></ul>
   {/each}
+
+  <CamerasList {manage} />
 
   {#if manage}
   <h4>On the network</h4>

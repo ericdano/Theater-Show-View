@@ -114,7 +114,7 @@ async fn run(args: Args) -> Result<(), String> {
         },
     )
     .await?;
-    log::info!("apps connect to this computer's address, port {}", server.addr.port());
+    log::info!("apps connect to this computer's address, port {} (TCP; camera video also uses UDP {0})", server.addr.port());
     tokio::signal::ctrl_c().await.map_err(|e| e.to_string())?;
     log::info!("shutting down");
     server.stop();

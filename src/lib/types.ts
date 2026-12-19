@@ -177,6 +177,28 @@ export interface Scope {
   lists: CueList[];
 }
 
+export interface CameraStatus {
+  /** idle: nobody watching · connecting · live · waiting: retrying after an error (see detail) */
+  state: 'idle' | 'connecting' | 'live' | 'waiting';
+  detail: string;
+  /** Picture size once known, else 0. */
+  width: number;
+  height: number;
+  /** Apps watching now. */
+  viewers: number;
+}
+
+/** An RTSP camera the server (or this app) relays. The password stays on the server. */
+export interface Camera {
+  id: string;
+  name: string;
+  /** rtsp:// address without user name or password. */
+  url: string;
+  username: string;
+  hasPassword: boolean;
+  status: CameraStatus;
+}
+
 export type Role = 'view' | 'edit';
 
 export interface Settings {
