@@ -89,17 +89,17 @@
           <p>Boards on this server:</p>
           <ul>{#each app.boards as b (b.name)}<li><a href={link(b.name)}>{b.name}</a></li>{/each}</ul>
         {:else}
-          <p class="dim">Save one from any Theater Show View app: Stage view ▸ TV screens.</p>
+          <p class="dim">Save one from the Theater Show View app on a Mac or PC: Stage view ▸ TV screens.</p>
         {/if}
       {:else}
         <p class="big">Choose what this screen shows</p>
         {#if app.boards.length}
           <ul>{#each app.boards as b (b.name)}<li><a href={link(b.name)}>{b.name}</a></li>{/each}</ul>
         {:else}
-          <p class="dim">No boards saved on this server yet. Arrange Stage view in any Theater Show View app, then save it with TV screens ▸ Save as a new board.</p>
+          <p class="dim">No boards saved on this server yet. Arrange Stage view in the Theater Show View app on a Mac or PC, then save it with TV screens ▸ Save as a new board.</p>
         {/if}
         <p><a href={autoLink}>Automatic layout</a> <span class="dim">(one panel per device)</span></p>
-        <p class="dim small">Then use this page's address for the TV. Its board follows every change saved from the apps.</p>
+        <p class="dim small">Then use this page's address for the TV. Its board follows every change saved from the app.</p>
       {/if}
     </div>
   {/if}

@@ -14,7 +14,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Cameras**: live video from RTSP cameras (H.264), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
-- **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the apps and saved on the server by name. See [TV screens](#tv-screens).
+- **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
@@ -127,7 +127,7 @@ The app's own server mode (*Act as a Theater Show View server*) relays cameras t
 
 A TV screen is a web browser showing one Stage view board from the server, full screen and watch-only. It's usually a Raspberry Pi behind a TV, but any computer, or a smart TV's own browser, works too. Nothing needs installing on the server: it serves the page itself.
 
-1. **Make a board.** In any app with the edit passcode, open Stage view and arrange it: panels, sizes, colours and text size, exactly as on an iPad. Then **TV screens ▸ Save as a new board** and give it a name, such as *Backstage TV*.
+1. **Make a board.** In the Mac or Windows app (the server itself, or one connected to it with the edit passcode), open Stage view and arrange it: panels, sizes, colours and text size, exactly as on an iPad. Then **TV screens ▸ Save as a new board** and give it a name, such as *Backstage TV*.
 2. **Point a browser at it.** **TV screens ▸ Copy address** gives the board's address, for example `http://10.98.1.5:47100/?board=Backstage%20TV`. If the server has a view passcode, add `&passcode=…` with the view passcode. `http://<server>:47100/` on its own lists the boards to choose from.
 3. **Change it any time.** **TV screens ▸ Open** shows a board in your Stage view. Change it, then **Save changes to “…”**, and every TV showing that board follows straight away.
 

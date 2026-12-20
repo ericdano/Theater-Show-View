@@ -376,6 +376,8 @@
         <div class="row"><span class="dim small">Saved on this device.</span><span class="grow"></span><button onclick={resetLook}>Reset</button></div>
       </div>
     </details>
+    <!-- TV screens are set up from a computer (the server, or a desktop app connected to it), not phones and tablets. -->
+    {#if !app.status?.clientOnly}
     <details class="menu" bind:open={tvOpen}>
       <summary class="btn" title="Boards for TV screens, saved on the server">TV screens</summary>
       <div class="menubody tv">
@@ -407,6 +409,7 @@
         </p>
       </div>
     </details>
+    {/if}
     <button onclick={() => (app.stageMode = false)}>{narrow ? 'Exit' : 'Exit (Esc)'}</button>
   </header>
   {/if}
