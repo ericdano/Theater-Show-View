@@ -90,7 +90,9 @@
   }
 
   // (Re)connect when the panel switches camera or the server connection comes back.
-  const live = $derived(app.status?.settings.mode !== 'client' || app.status?.remote?.state === 'live');
+  const live = $derived(
+    app.kiosk ? app.kiosk.live : app.status?.settings.mode !== 'client' || app.status?.remote?.state === 'live',
+  );
   $effect(() => {
     void cameraId;
     if (!live || !exists) {

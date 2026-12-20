@@ -21,6 +21,10 @@
 //! Every event carries the full current value for its key (a device's whole
 //! status, structure or live state; all notes), so events are idempotent and a
 //! client that missed some can always catch up from a resync.
+//!
+//! Any other address serves the app's own pages (see [`crate::web`]), so a
+//! browser at `http://<server>:<port>/?board=<name>` shows a Stage view board
+//! full screen: a TV screen (kiosk). It connects back to `/ws` like an app.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, SocketAddr};
@@ -31,7 +35,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use axum::Router;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
-use axum::response::IntoResponse;
+use axum::http::{StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -200,7 +205,7 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
     });
     let app = Router::new()
         .route("/ws", get(upgrade))
-        .route("/", get(|| async { "Theater Show View server. Connect with the Theater Show View app." }))
+        .fallback(get(page))
         .with_state(shared.clone());
     log::info!("Theater Show View server listening on {addr}");
     let task = crate::spawn(async move {
@@ -217,6 +222,29 @@ async fn upgrade(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
 ) -> impl IntoResponse {
     ws.on_upgrade(move |socket| session(socket, shared, peer))
+}
+
+/// The app's pages, for browsers (TV screens). Unknown page addresses get the
+/// app itself, which works out what to show from the address.
+async fn page(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let found = crate::web::file(path).map(|f| (f, path.starts_with("_app/immutable/")));
+    let found = found.or_else(|| {
+        let page = path.is_empty() || !path.rsplit('/').next().unwrap_or_default().contains('.');
+        page.then(|| crate::web::file("index.html")).flatten().map(|f| (f, false))
+    });
+    match found {
+        // File names under _app/immutable change with their contents.
+        Some(((bytes, kind), immutable)) => {
+            let cache = if immutable { "public, max-age=31536000, immutable" } else { "no-cache" };
+            ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)], bytes).into_response()
+        }
+        None if path.is_empty() => {
+            "Theater Show View server. Connect with the Theater Show View app. (TV screens: this build has no pages; run npm run build, then build the server.)"
+                .into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 #[derive(Deserialize)]

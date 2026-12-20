@@ -5,13 +5,20 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
-  ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, Settings,
+  ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
 } from './types';
 
 export const app = $state({
   devices: {} as Record<string, Device>,
   /** RTSP cameras, in the order they were added. */
   cameras: [] as Camera[],
+  /** Stage view boards saved on the server for TV screens, by name. */
+  boards: [] as ServerBoard[],
+  /**
+   * Set when running in a browser as a TV screen (kiosk) instead of in the
+   * app: whether the server connection is up, and why not.
+   */
+  kiosk: null as { live: boolean; error: string } | null,
   notes: [] as Note[],
   active: {} as Record<string, ActiveNote>,
   found: [] as Found[],
@@ -39,14 +46,19 @@ export function canEdit() {
   return app.status?.role !== 'view';
 }
 
-function applyState(s: {
+export interface EngineState {
   devices: Device[];
   notes: { notes: Note[]; active: Record<string, ActiveNote> };
   discovery: { found: Found[]; scanning: boolean };
   /** Absent from servers older than camera support. */
   cameras?: Camera[];
-}) {
+  /** Absent from servers older than TV screens. */
+  boards?: ServerBoard[];
+}
+
+export function applyState(s: EngineState) {
   app.cameras = s.cameras ?? [];
+  app.boards = s.boards ?? [];
   const devices: Record<string, Device> = {};
   for (const d of s.devices) devices[d.config.id] = d;
   app.devices = devices;
@@ -64,47 +76,47 @@ export async function refreshStatus() {
   app.status = await invoke<AppStatus>('get_status');
 }
 
+/** What each engine event changes, whether it comes from the app or (TV screens) straight from a server. */
+export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
+  'device-status': (p: { id: string; status: Device['status'] }) => {
+    const d = app.devices[p.id];
+    if (d) d.status = p.status;
+  },
+  'device-structure': (p: { id: string; structure: Device['structure'] }) => {
+    const d = app.devices[p.id];
+    if (d) d.structure = p.structure;
+  },
+  'device-live': (p: { id: string; live: Device['live'] }) => {
+    const d = app.devices[p.id];
+    if (d) d.live = p.live;
+  },
+  'device-name': (p: { id: string; defaultName: string }) => {
+    const d = app.devices[p.id];
+    if (d) d.defaultName = p.defaultName;
+  },
+  'device-removed': (p: { id: string }) => {
+    delete app.devices[p.id];
+    if (app.selectedId === p.id) app.selectedId = Object.keys(app.devices)[0] ?? null;
+  },
+  discovery: (p: { found: Found[]; scanning: boolean }) => {
+    app.found = p.found;
+    app.scanning = p.scanning;
+  },
+  'notes-changed': (p: { notes: Note[] }) => (app.notes = p.notes),
+  'notes-active': (p: { active: Record<string, ActiveNote> }) => (app.active = p.active),
+  cameras: (p: { cameras: Camera[] }) => (app.cameras = p.cameras),
+  boards: (p: { boards: ServerBoard[] }) => (app.boards = p.boards),
+  // Full state after switching mode or (re)connecting to a server.
+  resync: (p: EngineState) => applyState(p),
+};
+
 let started = false;
 
 export async function start() {
   if (started) return;
   started = true;
   await Promise.all([
-    listen<{ id: string; status: Device['status'] }>('device-status', (e) => {
-      const d = app.devices[e.payload.id];
-      if (d) d.status = e.payload.status;
-    }),
-    listen<{ id: string; structure: Device['structure'] }>('device-structure', (e) => {
-      const d = app.devices[e.payload.id];
-      if (d) d.structure = e.payload.structure;
-    }),
-    listen<{ id: string; live: Device['live'] }>('device-live', (e) => {
-      const d = app.devices[e.payload.id];
-      if (d) d.live = e.payload.live;
-    }),
-    listen<{ id: string; defaultName: string }>('device-name', (e) => {
-      const d = app.devices[e.payload.id];
-      if (d) d.defaultName = e.payload.defaultName;
-    }),
-    listen<{ id: string }>('device-removed', (e) => {
-      delete app.devices[e.payload.id];
-      if (app.selectedId === e.payload.id) app.selectedId = Object.keys(app.devices)[0] ?? null;
-    }),
-    listen<{ found: Found[]; scanning: boolean }>('discovery', (e) => {
-      app.found = e.payload.found;
-      app.scanning = e.payload.scanning;
-    }),
-    listen<{ notes: Note[] }>('notes-changed', (e) => {
-      app.notes = e.payload.notes;
-    }),
-    listen<{ active: Record<string, ActiveNote> }>('notes-active', (e) => {
-      app.active = e.payload.active;
-    }),
-    listen<{ cameras: Camera[] }>('cameras', (e) => {
-      app.cameras = e.payload.cameras;
-    }),
-    // Full state after switching mode or (re)connecting to a server.
-    listen<Parameters<typeof applyState>[0]>('resync', (e) => applyState(e.payload)),
+    ...Object.entries(ENGINE_EVENTS).map(([name, apply]) => listen<unknown>(name, (e) => apply(e.payload))),
     listen<AppStatus>('app-status', (e) => (app.status = e.payload)),
     listen<RemoteStatus>('remote-status', (e) => {
       if (app.status) {
@@ -118,15 +130,22 @@ export async function start() {
     }),
   ]);
   await refreshStatus();
-  const s = await call<Parameters<typeof applyState>[0]>('get_state');
+  const s = await call<EngineState>('get_state');
   if (s) applyState(s);
+}
+
+/** Sends a request to the engine: through the app, or (TV screens) straight to the server. */
+type Rpc = (req: Record<string, unknown>) => Promise<unknown>;
+let rpc: Rpc = (req) => invoke('call', { req });
+export function setRpc(f: Rpc) {
+  rpc = f;
 }
 
 /** Every request goes through one command, answered locally or by the server. */
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
   try {
     app.error = '';
-    return await invoke<T>('call', { req: { cmd, ...args } });
+    return (await rpc({ cmd, ...args })) as T;
   } catch (e) {
     app.error = String(e);
     return undefined;
@@ -229,9 +248,12 @@ export const cameraName = (c: Camera) => c.name || c.url.replace(/^rtsp:\/\//, '
 
 /** Ask the server (or this app) to send a camera's video: WebRTC offer in, answer out. Throws on failure. */
 export const watchCamera = (id: string, offer: string) =>
-  invoke<{ session: string; answer: string }>('call', { req: { cmd: 'watch_camera', id, offer } });
-export const stopWatching = (session: string) =>
-  invoke('call', { req: { cmd: 'stop_watching', session } }).catch(() => {});
+  rpc({ cmd: 'watch_camera', id, offer }) as Promise<{ session: string; answer: string }>;
+export const stopWatching = (session: string) => rpc({ cmd: 'stop_watching', session }).catch(() => {});
+
+/** Save a Stage view board on the server (or this app) for TV screens. */
+export const saveServerBoard = (name: string, layout: unknown) => call<ServerBoard>('save_board', { name, layout });
+export const removeServerBoard = (name: string) => call('remove_board', { name });
 
 export function displayName(d: Device) {
   return d.config.name || d.defaultName || d.config.host;

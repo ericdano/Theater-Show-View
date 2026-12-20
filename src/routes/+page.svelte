@@ -12,8 +12,12 @@
   import ConnectPanel from '$lib/ConnectPanel.svelte';
   import Splitter from '$lib/Splitter.svelte';
   import UpdateBanner from '$lib/UpdateBanner.svelte';
+  import Kiosk from '$lib/Kiosk.svelte';
   import { listenForUpdates } from '$lib/updates.svelte';
   import { DEFAULT_LAYOUT, DEFAULT_WIDE_FRACTION, layout, saveLayout } from '$lib/layout.svelte';
+
+  // Outside the app (a browser at the server's address), this is a TV screen.
+  const kiosk = !('__TAURI_INTERNALS__' in window);
 
   let failed = $state('');
   // Narrow screens (phones): notes go below the cues whatever the saved dock.
@@ -26,6 +30,7 @@
   });
 
   onMount(() => {
+    if (kiosk) return;
     start().catch((e) => (failed = String(e)));
     listenForUpdates().catch(() => {});
     const mq = window.matchMedia('(max-width: 700px)');
@@ -79,7 +84,9 @@
   />
 {/snippet}
 
-{#if failed}
+{#if kiosk}
+  <Kiosk />
+{:else if failed}
   <div class="fatal">Theater Show View could not start: {failed}</div>
 {:else if app.stageMode}
   <StageView />
@@ -122,7 +129,7 @@
     </div>
   </main>
 {/if}
-{#if !failed}
+{#if !failed && !kiosk}
   <UpdateBanner />
 {/if}
 {#if app.settingsOpen && app.status}

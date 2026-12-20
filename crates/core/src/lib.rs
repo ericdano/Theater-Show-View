@@ -8,11 +8,15 @@
 //! * [`client`]: connects an app to a server instead of to devices.
 //! * [`demo`]: a simulated QLab and Eos running a show, for trying the app.
 //! * [`video`]: RTSP cameras relayed to apps over WebRTC.
+//! * [`boards`]: Stage view boards saved by name, for TV screens.
+//! * [`web`]: the app's pages, served to browsers (TV screens).
 //!
 //! State leaves the engine only through [`Emit`] as named JSON events:
 //! `device-status`, `device-structure`, `device-live`, `device-name`,
-//! `device-removed`, `discovery`, `notes-changed`, `notes-active`, `cameras`.
+//! `device-removed`, `discovery`, `notes-changed`, `notes-active`, `cameras`,
+//! `boards`.
 
+pub mod boards;
 pub mod client;
 pub mod demo;
 pub mod device;
@@ -26,6 +30,7 @@ pub mod server;
 pub mod store;
 pub mod tmix;
 pub mod video;
+pub mod web;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -122,6 +127,9 @@ pub enum Request {
     /// Start watching a camera: a WebRTC offer (SDP) in, `{ session, answer }` out.
     WatchCamera { id: String, offer: String },
     StopWatching { session: String },
+    /// Save a Stage view board for TV screens, replacing one of the same name.
+    SaveBoard { name: String, layout: Value },
+    RemoveBoard { name: String },
 }
 
 impl Request {
@@ -131,7 +139,7 @@ impl Request {
 }
 
 pub struct CoreConfig {
-    /// Folder for devices.json, notes.json and cameras.json; `None` keeps everything in memory.
+    /// Folder for devices.json, notes.json, cameras.json and boards.json; `None` keeps everything in memory.
     pub data_dir: Option<PathBuf>,
     /// Limit discovery to these networks (empty = all local networks).
     pub networks: Vec<net::Net>,
@@ -144,6 +152,7 @@ pub struct Core {
     pub notes: Arc<Notes>,
     pub discovery: Arc<Discovery>,
     pub cameras: video::Cameras,
+    pub boards: boards::Boards,
     pub emit: Arc<Fanout>,
 }
 
@@ -165,7 +174,8 @@ impl Core {
         devices.load();
         let discovery = Discovery::new(emit.clone(), cfg.networks, cfg.discovery);
         let cameras = video::Cameras::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("cameras.json")));
-        Arc::new(Core { devices, notes, discovery, cameras, emit: fanout })
+        let boards = boards::Boards::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("boards.json")));
+        Arc::new(Core { devices, notes, discovery, cameras, boards, emit: fanout })
     }
 
     /// Stop all device connections and discovery (used when switching modes).
@@ -206,6 +216,7 @@ impl Core {
             "notes": self.notes.state(),
             "discovery": self.discovery.state(),
             "cameras": self.cameras.snapshot(),
+            "boards": self.boards.snapshot(),
         })
     }
 
@@ -283,6 +294,10 @@ impl Core {
                 self.cameras.stop_watching(&session);
                 Ok(Value::Null)
             }
+            Request::SaveBoard { name, layout } => {
+                self.boards.save(&name, layout).and_then(|b| serde_json::to_value(b).map_err(|e| e.to_string()))
+            }
+            Request::RemoveBoard { name } => self.boards.remove(&name).and_then(ok),
         }
     }
 }

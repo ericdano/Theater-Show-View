@@ -241,3 +241,12 @@ export interface AppStatus {
   /** How this build updates itself: Sparkle (macOS), the Tauri updater (Windows), or not at all. */
   updates?: 'sparkle' | 'windows' | null;
 }
+
+/** A Stage view board saved on the server by name, for TV screens. */
+export interface ServerBoard {
+  name: string;
+  /** The Stage view layout: see stage.svelte.ts (`BoardLayout`). */
+  layout: unknown;
+  /** Unix time in ms. */
+  updatedAt: number;
+}

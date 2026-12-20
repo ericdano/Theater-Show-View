@@ -81,18 +81,23 @@ const KEY = 'cueview.stageLook';
 
 const isColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 
-function load(): Look {
+/** A look from saved JSON, with anything missing or invalid set to the default. */
+export function parseLook(s: unknown): Look {
   const base: Look = { preset: 'dark', colours: { ...PRESETS[0].colours }, scale: 1, time: 'left' };
+  if (!s || typeof s !== 'object') return base;
+  const o = s as Partial<Record<keyof Look, unknown>> & { colours?: Record<string, unknown> };
+  const colours = { ...base.colours };
+  for (const { key } of COLOUR_LABELS) if (isColour(o.colours?.[key])) colours[key] = o.colours[key] as string;
+  const scale = typeof o.scale === 'number' && o.scale >= 0.6 && o.scale <= 2 ? o.scale : 1;
+  const time: TimeMode = TIME_MODES.some((t) => t.mode === o.time) ? (o.time as TimeMode) : 'left';
+  return { preset: typeof o.preset === 'string' ? o.preset : 'custom', colours, scale, time };
+}
+
+function load(): Look {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (!s) return base;
-    const colours = { ...base.colours };
-    for (const { key } of COLOUR_LABELS) if (isColour(s.colours?.[key])) colours[key] = s.colours[key];
-    const scale = typeof s.scale === 'number' && s.scale >= 0.6 && s.scale <= 2 ? s.scale : 1;
-    const time: TimeMode = TIME_MODES.some((t) => t.mode === s.time) ? s.time : 'left';
-    return { preset: typeof s.preset === 'string' ? s.preset : 'custom', colours, scale, time };
+    return parseLook(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
   } catch {
-    return base;
+    return parseLook(null);
   }
 }
 
@@ -100,6 +105,14 @@ export const look = $state<Look>(load());
 
 export function saveLook() {
   localStorage.setItem(KEY, JSON.stringify(look));
+}
+
+/** Show a look (a TV screen's board, or one opened to change it). */
+export function useLook(l: Look) {
+  look.preset = l.preset;
+  look.colours = { ...l.colours };
+  look.scale = l.scale;
+  look.time = l.time;
 }
 
 export function usePreset(id: string) {

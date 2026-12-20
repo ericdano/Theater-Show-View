@@ -5,18 +5,24 @@
   In Arrange mode, panels can be moved (drag the title bar), resized (drag an
   edge or the corner), added and removed. Display sets colours and text size.
   Both are saved on this device, so each crew member keeps their own.
+  TV screens saves the board on the server by name, for TV screens (kiosks:
+  see Kiosk.svelte), which show it with `kiosk` set: no controls, nothing saved.
 -->
 <script lang="ts">
-  import { app, cameraName, currentScope, displayName } from './store.svelte';
+  import { app, cameraName, canEdit, confirmAction, currentScope, displayName, removeServerBoard, saveServerBoard } from './store.svelte';
   import {
-    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, ROWS, addPanel, board, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices, raise,
-    removePanel, resetBoard, saveBoard, type Panel, type PanelKind,
+    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
+    parseBoardLayout, raise, removePanel, resetBoard, saveBoard, useBoardLayout, type Panel, type PanelKind,
   } from './stage.svelte';
-  import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, usePreset } from './stageLook.svelte';
+  import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, useLook, usePreset } from './stageLook.svelte';
+  import type { ServerBoard } from './types';
   import StageCrew from './StageCrew.svelte';
   import StageCues from './StageCues.svelte';
   import StageCrewNotes from './StageCrewNotes.svelte';
   import CameraView from './CameraView.svelte';
+
+  /** A TV screen: the board only, no controls, nothing saved on this device. */
+  let { kiosk = false }: { kiosk?: boolean } = $props();
 
   const devices = $derived(Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))));
   // Until crew arrange something, show one "Now & next" panel per device.
@@ -128,19 +134,79 @@
     void JSON.stringify(board.panels);
     void board.known.length;
     void board.notesRemoved;
-    saveBoard();
+    void board.from;
+    if (!kiosk) saveBoard();
   });
 
   $effect(() => {
     void JSON.stringify(look);
-    saveLook();
+    if (!kiosk) saveLook();
   });
 
   // Devices added after the board was arranged still show up, and so does the notes panel.
+  // (Not on a TV screen: it shows its board exactly as saved.)
   $effect(() => {
+    if (kiosk) return;
     includeNewDevices(devices);
     ensureNotesPanel(devices);
   });
+
+  // TV screens: boards saved on the server by name.
+  let tvOpen = $state(false);
+  let newBoardName = $state('');
+  const editable = $derived(canEdit());
+
+  /** The address a TV opens to show a board, or null when no server is sharing this app's boards. */
+  const tvBase = $derived.by(() => {
+    const st = app.status;
+    if (!st || st.demo) return null;
+    if (st.settings.mode === 'client') {
+      const a = st.settings.serverAddress.trim();
+      if (!a) return null;
+      return `http://${/:\d+$/.test(a) ? a : `${a}:47100`}`;
+    }
+    if (st.share?.running && st.addresses.length) return `http://${st.addresses[0].address}:${st.share.port ?? 47100}`;
+    return null;
+  });
+  const tvUrl = (name: string) => `${tvBase}/?board=${encodeURIComponent(name)}`;
+
+  async function saveAsBoard(name: string) {
+    name = name.trim();
+    if (!name) return;
+    const existing = app.boards.find((b) => b.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing && existing.name !== board.from && !(await confirmAction(`Replace the board “${existing.name}”? TVs showing it change to this layout.`, 'Replace'))) return;
+    const saved = await saveServerBoard(name, boardLayout(devices));
+    if (saved) {
+      board.from = saved.name;
+      newBoardName = '';
+    }
+  }
+
+  async function openBoard(b: ServerBoard) {
+    const l = parseBoardLayout(b.layout);
+    if (!l) return;
+    if (!(await confirmAction(`Open “${b.name}” here to change it? It replaces your own Stage view layout and colours on this device.`, 'Open'))) return;
+    useBoardLayout(l, b.name);
+    useLook(l.look);
+    tvOpen = false;
+  }
+
+  async function deleteBoard(b: ServerBoard) {
+    if (!(await confirmAction(`Delete the board “${b.name}”? TVs showing it keep it on screen until they restart.`, 'Delete'))) return;
+    await removeServerBoard(b.name);
+    if (board.from === b.name) board.from = undefined;
+  }
+
+  let copied = $state('');
+  async function copyUrl(name: string) {
+    try {
+      await navigator.clipboard.writeText(tvUrl(name));
+      copied = name;
+      setTimeout(() => (copied = ''), 1500);
+    } catch {
+      /* the address is shown to copy by hand */
+    }
+  }
 
   /** Devices with no panel on the board, marked in the Add panel menu. */
   const onBoard = (id: string) => panels.some((p) => p.deviceId === id);
@@ -251,6 +317,7 @@
 </script>
 
 <div class="stage" class:narrow style:background={look.colours.bg}>
+  {#if !kiosk}
   <header>
     {#if !narrow}<strong>Stage view</strong>{/if}
     <span class="grow"></span>
@@ -309,8 +376,40 @@
         <div class="row"><span class="dim small">Saved on this device.</span><span class="grow"></span><button onclick={resetLook}>Reset</button></div>
       </div>
     </details>
+    <details class="menu" bind:open={tvOpen}>
+      <summary class="btn" title="Boards for TV screens, saved on the server">TV screens</summary>
+      <div class="menubody tv">
+        {#if editable && board.from}
+          <button class="primary" onclick={() => saveAsBoard(board.from ?? '')}>Save changes to “{board.from}”</button>
+        {/if}
+        {#if editable}
+          <form class="newboard" onsubmit={(e) => { e.preventDefault(); saveAsBoard(newBoardName); }}>
+            <input placeholder="Name, e.g. Backstage TV" maxlength="60" bind:value={newBoardName} aria-label="Board name" />
+            <button type="submit" disabled={!newBoardName.trim()}>Save as a new board</button>
+          </form>
+        {/if}
+        {#each app.boards as b (b.name)}
+          <div class="brow">
+            <span class="bname">{b.name}{board.from === b.name ? ' · open here' : ''}</span>
+            <button onclick={() => openBoard(b)} title="Show this board here, to change it">Open</button>
+            {#if tvBase}<button onclick={() => copyUrl(b.name)} title={tvUrl(b.name)}>{copied === b.name ? 'Copied' : 'Copy address'}</button>{/if}
+            {#if editable}<button class="icon" title="Delete board" aria-label="Delete board {b.name}" onclick={() => deleteBoard(b)}>✕</button>{/if}
+          </div>
+          {#if tvBase}<div class="burl">{tvUrl(b.name)}</div>{/if}
+        {:else}
+          <p class="dim small">No boards saved yet.</p>
+        {/each}
+        <p class="dim small">
+          A TV screen is a browser (on a Raspberry Pi, for example) opened at a board's address. It shows that board full screen, watch-only, and follows every change saved here.
+          {#if !tvBase && app.status?.settings.mode !== 'client'}TVs need a server: turn on <em>Act as a Theater Show View server</em> in Settings.{/if}
+          {#if !editable}Saving boards needs the edit passcode.{/if}
+          TVs are wide (16:9): arrange in a wide window for the closest match.
+        </p>
+      </div>
+    </details>
     <button onclick={() => (app.stageMode = false)}>{narrow ? 'Exit' : 'Exit (Esc)'}</button>
   </header>
+  {/if}
 
   <div class="board" class:arranging={board.arranging} class:stack={narrow} bind:this={boardEl} style={lookStyle(look)}>
     {#each ordered as p, i (p.id)}
@@ -439,6 +538,7 @@
     {:else}
       <p class="empty dim">
         {#if !devices.length}No devices yet. Add a device, then come back to Stage view.
+        {:else if kiosk}No panels on this board.
         {:else if board.arranging}No panels on the board. Use Add panel to put some back, or Reset for one panel per device.
         {:else}No panels on the board. Tap Arrange, then Add panel, or Reset for one panel per device.{/if}
       </p>
@@ -459,6 +559,14 @@
   .addmenu .dim { font-size: 12px; }
   .mdev { margin-top: 6px; padding: 4px 8px 0; border-top: 1px solid #2c2c30; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
   .display { width: min(340px, 90vw); display: grid; gap: 10px; }
+  .tv { width: min(420px, 92vw); display: grid; gap: 8px; }
+  .tv p { margin: 4px 0 0; }
+  .newboard { display: flex; gap: 6px; }
+  .newboard input { flex: 1; min-width: 0; }
+  .brow { display: flex; align-items: center; gap: 6px; border-top: 1px solid #2c2c30; padding-top: 6px; }
+  .bname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brow button { font-size: 13px; padding: 3px 8px; }
+  .burl { font-size: 11px; color: var(--dim); user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; margin-top: -4px; }
   .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .presets button { text-align: left; border-width: 1px; border-style: solid; opacity: 0.85; }
   .presets button.on { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }

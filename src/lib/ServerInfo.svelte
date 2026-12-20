@@ -100,6 +100,11 @@
       <div class="row"><span class="k">Connect to</span>
         <span class="v">{#each addresses as a (a.address)}<span class="ip" title={a.interface}>{a.address}{suffix}</span>{:else}<span class="dim">no network</span>{/each}</span>
       </div>
+      {#if addresses[0]}
+        <div class="row"><span class="k">TV screens</span>
+          <span class="v"><span class="ip">http://{addresses[0].address}:{st.share?.port ?? 47100}/</span> <span class="dim">in a browser; boards in Stage view ▸ TV screens</span></span>
+        </div>
+      {/if}
       <div class="row"><span class="k">View passcode</span><span class="v pw">{share.viewPasscode || 'none: anyone can watch'}</span></div>
       <div class="row"><span class="k">Edit passcode</span><span class="v pw">{share.editPasscode || 'none: anyone can edit'}</span></div>
       <div class="apps">

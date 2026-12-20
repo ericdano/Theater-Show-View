@@ -1,8 +1,10 @@
 // Stage view board: panels crew arrange for themselves. Device panels show
 // cues only; Stage Crew notes from every device are gathered in the notes
 // panel; camera panels show live video. Panels sit on a COLS x ROWS grid (positions in grid units,
-// so the board scales with the window). Saved on this device only.
+// so the board scales with the window). Saved on this device; a board can
+// also be saved on the server by name, for TV screens (see `boardLayout`).
 import type { Device } from './types';
+import { look, parseLook, type Look } from './stageLook.svelte';
 
 /** 'notes' (one device's notes) is no longer offered; saved ones become 'crewnotes'. */
 export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes' | 'camera';
@@ -63,6 +65,8 @@ interface Saved {
   notesRemoved?: boolean;
   /** Devices the arrangement already accounts for. Any other device gets a panel automatically. */
   known: string[];
+  /** The server board this arrangement was opened from, to save changes back to it. */
+  from?: string;
 }
 
 function load(): Saved {
@@ -80,7 +84,8 @@ function load(): Saved {
       });
     }
     const known: string[] = Array.isArray(saved?.known) ? saved.known : (panels ?? []).map((p) => p.deviceId);
-    return { panels, known, notesRemoved: !!saved?.notesRemoved };
+    const from = typeof saved?.from === 'string' ? saved.from : undefined;
+    return { panels, known, notesRemoved: !!saved?.notesRemoved, from };
   } catch {
     return { panels: null, known: [] };
   }
@@ -95,7 +100,42 @@ function load(): Saved {
 export const board = $state<Saved & { arranging: boolean }>({ ...load(), arranging: false });
 
 export function saveBoard() {
-  localStorage.setItem(KEY, JSON.stringify({ panels: board.panels, known: board.known, notesRemoved: board.notesRemoved }));
+  localStorage.setItem(KEY, JSON.stringify({ panels: board.panels, known: board.known, notesRemoved: board.notesRemoved, from: board.from }));
+}
+
+/** A board as saved on the server for TV screens: the arrangement, with its colours and text size. */
+export interface BoardLayout {
+  panels: Panel[];
+  known: string[];
+  notesRemoved?: boolean;
+  look: Look;
+}
+
+/** This board (the default layout if nothing is arranged yet), to save on the server. */
+export function boardLayout(devices: Device[]): BoardLayout {
+  const panels = $state.snapshot(board.panels) ?? defaultPanels(devices);
+  const known = board.panels ? [...board.known] : devices.map((d) => d.config.id);
+  // Phone heights don't apply to a TV.
+  return { panels: panels.map(({ stackH: _, ...p }) => p), known, notesRemoved: board.notesRemoved, look: $state.snapshot(look) };
+}
+
+/** A saved board's arrangement, or null if it isn't one. */
+export function parseBoardLayout(v: unknown): (Omit<BoardLayout, 'look'> & { look: Look }) | null {
+  const o = v as Partial<BoardLayout> | null;
+  if (!o || !Array.isArray(o.panels)) return null;
+  const panels = o.panels.filter(
+    (p): p is Panel => !!p && typeof p.id === 'string' && [p.x, p.y, p.w, p.h].every((n) => typeof n === 'number'),
+  );
+  return { panels, known: Array.isArray(o.known) ? o.known : [], notesRemoved: !!o.notesRemoved, look: parseLook(o.look) };
+}
+
+/** Show a saved board's arrangement (its colours: see `useLook`). */
+export function useBoardLayout(l: Omit<BoardLayout, 'look'>, from?: string) {
+  // A snapshot: the layout may be reactive state (the server's list of boards).
+  board.panels = $state.snapshot(l.panels);
+  board.known = [...l.known];
+  board.notesRemoved = l.notesRemoved;
+  board.from = from;
 }
 
 /**
@@ -211,6 +251,7 @@ export function resetBoard() {
   board.panels = null;
   board.known = [];
   board.notesRemoved = false;
+  board.from = undefined;
 }
 
 /**

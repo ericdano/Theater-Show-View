@@ -14,6 +14,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Cameras**: live video from RTSP cameras (H.264), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
+- **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the apps and saved on the server by name. See [TV screens](#tv-screens).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
@@ -122,6 +123,35 @@ Add an RTSP camera under **Cameras** in the device list (＋, edit passcode): a 
 
 The app's own server mode (*Act as a Theater Show View server*) relays cameras the same way, and a desktop app on its own can show cameras too.
 
+## TV screens
+
+A TV screen is a web browser showing one Stage view board from the server, full screen and watch-only. It's usually a Raspberry Pi behind a TV, but any computer, or a smart TV's own browser, works too. Nothing needs installing on the server: it serves the page itself.
+
+1. **Make a board.** In any app with the edit passcode, open Stage view and arrange it: panels, sizes, colours and text size, exactly as on an iPad. Then **TV screens ▸ Save as a new board** and give it a name, such as *Backstage TV*.
+2. **Point a browser at it.** **TV screens ▸ Copy address** gives the board's address, for example `http://10.98.1.5:47100/?board=Backstage%20TV`. If the server has a view passcode, add `&passcode=…` with the view passcode. `http://<server>:47100/` on its own lists the boards to choose from.
+3. **Change it any time.** **TV screens ▸ Open** shows a board in your Stage view. Change it, then **Save changes to “…”**, and every TV showing that board follows straight away.
+
+- **Watch-only.** A TV screen has no controls and never changes anything, whatever passcode it uses.
+- **Unattended.** If the server restarts or the network drops, the screen keeps the board up with a notice, and reconnects by itself.
+- **Shape.** TVs are wide (16:9). Arrange the board in a wide window for the closest match: panel positions scale with the screen.
+- **Camera panels** work on TV screens too. They need UDP 47100, like the apps (see [Cameras](#cameras)).
+- **In the server's list of apps**, each TV appears as *TV: Backstage TV*. Add `&name=…` to the address to name it yourself.
+
+### Raspberry Pi
+
+A Raspberry Pi 4 or 5 (2 GB or more) makes a good TV screen.
+
+1. Put **Raspberry Pi OS Lite (64-bit)** on an SD card with Raspberry Pi Imager. In its settings, set a user name and password, the Wi-Fi network (or use Ethernet), and turn on SSH.
+2. Start the Pi, sign in (or `ssh` in), and run:
+
+   ```sh
+   curl -fsSLO https://raw.githubusercontent.com/ericdano/Theater-Show-View/main/scripts/raspberry-pi-tv.sh
+   sh raspberry-pi-tv.sh "http://10.98.1.5:47100/?board=Backstage%20TV"
+   sudo reboot
+   ```
+
+From then on the Pi starts straight into the board, with no desktop, and restarts the browser if it ever closes. The address is kept in **`theatershowview.txt` on the SD card's boot partition**. To show a different board or server, put the card in any computer, edit that file, and put it back.
+
 ## QLab access
 
 No QLab passcode is needed. Theater Show View only reads from QLab, so the view access QLab gives a connection without a passcode is enough. QLab doesn't push live updates to view-only connections, so Theater Show View asks for changes instead:
@@ -164,6 +194,9 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `crates/core/src/discovery.rs`, `net.rs` | Bonjour + subnet sweep, network limits |
 | `crates/core/src/server.rs`, `client.rs` | Sharing with other apps; connecting to a server |
 | `crates/core/src/video.rs` | Cameras: RTSP in, WebRTC out |
+| `crates/core/src/boards.rs`, `web.rs` | TV screens: boards saved by name; the pages the server serves |
+| `src/lib/Kiosk.svelte`, `kiosk.ts` | TV screens: a browser connected straight to the server |
+| `scripts/raspberry-pi-tv.sh` | Sets up a Raspberry Pi as a TV screen |
 | `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |
 | `crates/server/` | Headless `theatershowview-server` |
 | `src-tauri/src/lib.rs` | App host: settings, standalone / client mode |
