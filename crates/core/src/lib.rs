@@ -17,6 +17,7 @@
 //! `boards`.
 
 pub mod boards;
+pub mod script;
 pub mod client;
 pub mod demo;
 pub mod device;

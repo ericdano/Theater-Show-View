@@ -11,7 +11,7 @@ name = "theatershowview-server"
 path = "src/main.rs"
 
 [dependencies]
-cueview-core = { path = "../core" }
+cueview-core = { path = "../core", features = ["script-import"] }
 tokio = { workspace = true, features = ["signal"] }
 log.workspace = true
 env_logger.workspace = true

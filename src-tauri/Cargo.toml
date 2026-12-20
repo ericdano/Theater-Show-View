@@ -26,6 +26,10 @@ log.workspace = true
 env_logger.workspace = true
 if-addrs = "0.15"
 
+# Script import runs on computers only; phones and tablets just show scripts.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+cueview-core = { path = "../crates/core", features = ["script-import"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Sparkle auto-update (see src/updates.rs).
 objc2 = "0.6"
