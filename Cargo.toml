@@ -21,3 +21,8 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Retina with one fix: malformed RTCP packets from some cameras are dropped
+# instead of ending the stream. See vendor/retina/PATCHED.md.
+[patch.crates-io]
+retina = { path = "vendor/retina" }
