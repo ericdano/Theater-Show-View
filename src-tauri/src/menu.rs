@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 const HELP_URL: &str = "https://ericdano.github.io/Theater-Show-View-support/";
+const COFFEE_URL: &str = "https://buymeacoffee.com/ericdannewitz";
 
 /// Items whose state follows the page.
 pub struct Items {
@@ -98,12 +99,18 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             &SubmenuBuilder::new(app, "Window").minimize().maximize().separator().bring_all_to_front().build()?,
         );
     }
-    let help = SubmenuBuilder::new(app, "Help").item(&MenuItemBuilder::with_id("help", "Theater Show View Help").build(app)?).build()?;
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&MenuItemBuilder::with_id("help", "Theater Show View Help").build(app)?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("coffee", "Support This Project: Buy Me a Coffee").build(app)?)
+        .build()?;
     menu = menu.item(&help);
     app.set_menu(menu.build()?)?;
     app.on_menu_event(|app, e| {
         if e.id() == "help" {
             let _ = app.opener().open_url(HELP_URL, None::<&str>);
+        } else if e.id() == "coffee" {
+            let _ = app.opener().open_url(COFFEE_URL, None::<&str>);
         } else {
             let _ = app.emit("menu", e.id().0.as_str());
         }

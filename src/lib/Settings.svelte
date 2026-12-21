@@ -2,6 +2,7 @@
   import { app, canEdit, exportAllNotes, followKeys, importAllNotes, keyName, saveFollowKeys, saveSettings, setZoom, zoom } from './store.svelte';
   import type { Settings } from './types';
   import { getVersion } from '@tauri-apps/api/app';
+  import { openUrl } from '@tauri-apps/plugin-opener';
   import { checkForUpdates, installUpdate, updates } from './updates.svelte';
 
   const status = $derived(app.status);
@@ -228,6 +229,12 @@
         Collects no data. <button type="button" class="linkish" onclick={toggleLicenses}>{licenses === null ? 'Open-source licenses' : 'Hide licenses'}</button>
       </p>
       {#if licenses !== null}<pre class="licenses">{licenses}</pre>{/if}
+      <!-- Not on iPhone and iPad (clientOnly): App Store rules don't allow tip links. -->
+      {#if !status?.clientOnly}
+        <p class="small">
+          <button type="button" class="linkish" onclick={() => openUrl('https://buymeacoffee.com/ericdannewitz').catch(() => {})}>☕ Support this project: buy me a coffee</button>
+        </p>
+      {/if}
     </fieldset>
 
     <div class="row">

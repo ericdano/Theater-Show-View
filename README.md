@@ -4,6 +4,8 @@ A dashboard for everything in your show: a Rust program, built with [Tauri 2](ht
 
 Theater Show View is inspired by [Cue View](https://github.com/stagehacks/Cue-View) (Electron).
 
+Copyright © 2026 Eric Dannewitz. If you find it useful, you can [buy me a coffee](https://buymeacoffee.com/ericdannewitz).
+
 ## Download
 
 Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headless server, are on the [latest release](https://github.com/ericdano/Theater-Show-View/releases/latest). Help: [Theater Show View support](https://ericdano.github.io/Theater-Show-View-support/).
