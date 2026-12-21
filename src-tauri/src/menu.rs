@@ -1,5 +1,7 @@
-//! The menu bar on Mac and Windows: File (shows, script import), Edit and
-//! View (script, Stage view, notes, following the script, text size).
+//! The menu bar on Mac and Windows: File (shows, script import), Edit, View
+//! (script, Stage view, notes, following the script, text size), Window and
+//! Help. On the Mac, Sparkle adds "Check for Updates…" under About (sparkle.rs):
+//! it must add to this menu, never replace it.
 //!
 //! Choosing an item sends a `menu` event with its id to the page, which does
 //! the work, so menu items and the page's own buttons behave the same. The page
@@ -8,6 +10,9 @@
 use serde::Deserialize;
 use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri_plugin_opener::OpenerExt;
+
+const HELP_URL: &str = "https://ericdano.github.io/Theater-Show-View-support/";
 
 /// Items whose state follows the page.
 pub struct Items {
@@ -89,11 +94,19 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     }
     menu = menu.item(&file.build()?).item(&edit).item(&view.build()?);
     if cfg!(target_os = "macos") {
-        menu = menu.item(&SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().build()?);
+        menu = menu.item(
+            &SubmenuBuilder::new(app, "Window").minimize().maximize().separator().bring_all_to_front().build()?,
+        );
     }
+    let help = SubmenuBuilder::new(app, "Help").item(&MenuItemBuilder::with_id("help", "Theater Show View Help").build(app)?).build()?;
+    menu = menu.item(&help);
     app.set_menu(menu.build()?)?;
     app.on_menu_event(|app, e| {
-        let _ = app.emit("menu", e.id().0.as_str());
+        if e.id() == "help" {
+            let _ = app.opener().open_url(HELP_URL, None::<&str>);
+        } else {
+            let _ = app.emit("menu", e.id().0.as_str());
+        }
     });
     app.manage(Items { new_show, open_show, save_show, save_show_as, import_script, follow });
     Ok(())

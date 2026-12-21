@@ -95,7 +95,7 @@ Import the show's script and mark it with cues, and the script follows the show:
 - **Mark cues** (the computer, or an app with the edit passcode, such as the stage manager's iPad): click a word to place a cue before it. Pick the device and the cue: QLab and Eos cues come from their cue lists. TheatreMix doesn't share its cue list, so type the cue number; cues it has fired are suggested. **Called as** sets the label shown, such as LX, SQ or MX. Click a cue to change, move or remove it.
 - **Stage Crew notes while marking**: the cue box can add a Stage Crew note to the cue at the same time, and lists the notes already on it. Cues with a note show ✎.
 - **Follow the script**: one app at a time (any app, view-only ones included) moves through the script line by line, and every app and the Stage view Script panel show that line. Use the ↓ and ↑ keys, a presentation clicker, the ▲ ▼ buttons, or tap a line. Choose the keys in **Settings ▸ On this device**. When a marked cue fires, the line moves to it. Another app can take over; an app that disconnects lets go.
-- **Scroll with the show**, **Find** and a speaker filter (fades everyone else's lines) are on the bar above the script. The cue on standby in QLab or Eos is tinted. **Stage view** and **Notes** are at the top, as in the device views.
+- **Scroll with the show**, **Find** and a speaker filter (fades everyone else's lines) are on the bar above the script. The cue on standby in QLab or Eos is tinted. **Stage view** and **Notes** are at the top, as in the device views. **A− / A+** make the script's text bigger or smaller on this device.
 
 How to get a script ready, and what reads well: [docs/preparing-scripts.md](docs/preparing-scripts.md). An example: [docs/examples/](docs/examples/).
 

@@ -20,6 +20,14 @@
   let follow = $state(localStorage.getItem(FOLLOW_KEY) !== 'off');
   $effect(() => localStorage.setItem(FOLLOW_KEY, follow ? 'on' : 'off'));
 
+  // The script's own font size on this device (the whole window has Text size in Settings).
+  const SIZE_KEY = 'cueview.scriptSize';
+  let size = $state(Number(localStorage.getItem(SIZE_KEY)) || 1);
+  function resize(by: number) {
+    size = by === 0 ? 1 : Math.min(2.5, Math.max(0.7, Math.round((size + by) * 100) / 100));
+    localStorage.setItem(SIZE_KEY, String(size));
+  }
+
   let marking = $state(false);
   let character = $state('');
   let find = $state('');
@@ -111,6 +119,11 @@
       <option value="">Everyone</option>
       {#each speakers as s (s)}<option value={s}>{s}</option>{/each}
     </select>
+    <span class="size" role="group" aria-label="Script font size">
+      <button onclick={() => resize(-0.1)} disabled={size <= 0.7} title="Smaller script text" aria-label="Smaller script text">A−</button>
+      <button class="pct" onclick={() => resize(0)} title="Back to normal size">{Math.round(size * 100)}%</button>
+      <button onclick={() => resize(0.1)} disabled={size >= 2.5} title="Bigger script text" aria-label="Bigger script text">A+</button>
+    </span>
     <span class="grow"></span>
     {#if current}
       <span class="place" title="The last marked cue that fired">At {current.label || ''} {current.cueNumber}{currentBlock?.speaker ? ` · ${currentBlock.speaker}` : ''}</span>
@@ -139,7 +152,7 @@
     </div>
   {/if}
   <div class="area">
-    <div class="scroll">
+    <div class="scroll" style:font-size="{size}em">
       <ScriptText
         {script}
         marks={app.marks}
@@ -191,6 +204,11 @@
   .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
   .find input { width: 180px; }
   .grow { flex: 1; }
+  .size { display: inline-flex; }
+  .size button { padding: 4px 9px; border-radius: 0; }
+  .size button:first-child { border-radius: 6px 0 0 6px; }
+  .size button:last-child { border-radius: 0 6px 6px 0; }
+  .size .pct { min-width: 54px; font-size: 12px; color: var(--dim); }
   .place { font-size: 13px; color: var(--live); white-space: nowrap; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #3a2a14; color: #f3d9a4; font-size: 13px; }
   .banner.hint { background: #1d2633; color: #b9cde6; }

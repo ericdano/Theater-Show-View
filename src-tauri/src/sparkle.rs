@@ -113,14 +113,21 @@ fn load_sparkle() -> Option<&'static AnyClass> {
     AnyClass::get(c"SPUStandardUpdaterController")
 }
 
-/// The default menu with "Check for Updates…" under About in the app menu.
+/// "Check for Updates…" under About in the app menu, added to the menu bar the
+/// app already has (see `menu.rs`); the default menu only if there is none.
 fn add_menu_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let menu = Menu::default(app)?;
+    let menu = match app.menu() {
+        Some(m) => m,
+        None => {
+            let m = Menu::default(app)?;
+            app.set_menu(m.clone())?;
+            m
+        }
+    };
     if let Some(app_menu) = menu.items()?.first().and_then(|i| i.as_submenu().cloned()) {
         let item = MenuItem::with_id(app, MENU_ID, "Check for Updates…", true, None::<&str>)?;
         app_menu.insert(&item, 1)?;
     }
-    app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         if event.id() == MENU_ID {
             let _ = app.run_on_main_thread(check_for_updates);

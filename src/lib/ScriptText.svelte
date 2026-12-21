@@ -233,7 +233,7 @@
 </div>
 
 <style>
-  .script { padding: 16px 24px 40vh; max-width: 760px; margin: 0 auto; line-height: 1.45; font-size: 1em; }
+  .script { padding: 16px 24px 40vh; max-width: 48em; margin: 0 auto; line-height: 1.45; font-size: 1em; }
   .script.compact { padding: 8px 12px 50%; max-width: none; }
   .script.marking { cursor: text; }
   .b { position: relative; margin: 0 0 0.7em; padding: 2px 6px; border-radius: 6px; scroll-margin: 30vh; }
