@@ -312,6 +312,10 @@ export interface ScriptLive {
   firedAt: number;
   /** Each show's cue on standby: scope → cue id. */
   standby: Record<string, string>;
+  /** The one app moving through the script line by line, if any. */
+  follower?: { holder: string; name: string; since: number } | null;
+  /** The line (block id) the show is on: moved by the follower and by marked cues firing. */
+  line?: number | null;
 }
 
 export interface ScriptState {

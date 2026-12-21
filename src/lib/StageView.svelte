@@ -519,7 +519,7 @@
           {#if all}<StageCrewNotes panel={p} {devices} />
           {:else if scriptPanel}
             {#if app.script}
-              <ScriptText script={app.script} marks={app.marks} live={app.scriptLive} compact follow />
+              <ScriptText script={app.script} marks={app.marks} live={app.scriptLive} line={app.scriptLive.line ?? null} compact follow />
             {:else}
               <p class="dim empty">No script yet: import one on the computer running the show.</p>
             {/if}

@@ -142,15 +142,56 @@ pub enum Request {
     /// Add a cue mark (empty id) or change one.
     SaveCueMark { mark: script::store::CueMark },
     DeleteCueMark { id: String },
+    /// Become the script follower: the one app moving through the script line
+    /// by line (view-only apps too). Refused while another app follows, unless `take_over`.
+    /// `holder` (which connection) is filled in by the engine, never by apps.
+    FollowScript {
+        name: String,
+        #[serde(default)]
+        take_over: bool,
+        #[serde(default, skip_deserializing)]
+        holder: String,
+    },
+    StopFollowingScript {
+        #[serde(default, skip_deserializing)]
+        holder: String,
+    },
+    /// The script follower moves to a line (block id).
+    SetScriptLine {
+        block_id: u32,
+        #[serde(default, skip_deserializing)]
+        holder: String,
+    },
     /// Save the open show to its file, on the computer running the engine.
     /// Choosing a file, opening and starting shows happen only on that computer.
     SaveShow,
 }
 
 impl Request {
-    pub fn needs_edit(&self) -> bool {
-        !matches!(self, Request::GetState | Request::WatchCamera { .. } | Request::StopWatching { .. })
+    /// Say which connection sent a script-follower request (see [`Request::FollowScript`]).
+    pub fn set_holder(&mut self, who: &str) {
+        if let Request::FollowScript { holder, .. } | Request::StopFollowingScript { holder } | Request::SetScriptLine { holder, .. } = self {
+            *holder = who.to_string();
+        }
     }
+
+    pub fn needs_edit(&self) -> bool {
+        // Following the script moves only the shared line, so view-only apps may do it too.
+        !matches!(
+            self,
+            Request::GetState
+                | Request::WatchCamera { .. }
+                | Request::StopWatching { .. }
+                | Request::FollowScript { .. }
+                | Request::StopFollowingScript { .. }
+                | Request::SetScriptLine { .. }
+        )
+    }
+}
+
+/// Requests with no connection named come from the app running the engine.
+fn local(holder: &str) -> &str {
+    if holder.is_empty() { "local" } else { holder }
 }
 
 pub struct CoreConfig {
@@ -443,6 +484,12 @@ impl Core {
             }
             Request::SaveCueMark { mark } => self.script.save_mark(mark).and_then(|m| serde_json::to_value(m).map_err(|e| e.to_string())),
             Request::DeleteCueMark { id } => self.script.delete_mark(&id).and_then(ok),
+            Request::FollowScript { name, take_over, holder } => self.script.follow(local(&holder), &name, take_over),
+            Request::StopFollowingScript { holder } => {
+                self.script.unfollow(local(&holder));
+                Ok(Value::Null)
+            }
+            Request::SetScriptLine { block_id, holder } => self.script.set_line(local(&holder), block_id).and_then(ok),
             Request::SaveShow => self.save_show(None, None).and_then(|i| serde_json::to_value(i).map_err(|e| e.to_string())),
         }
     }

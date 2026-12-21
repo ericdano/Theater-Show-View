@@ -78,6 +78,7 @@ export function applyState(s: EngineState) {
   app.script = s.script?.script ?? null;
   app.marks = s.script?.marks ?? [];
   app.scriptLive = s.script?.live ?? { current: null, firedAt: 0, standby: {} };
+  checkFollower();
   const devices: Record<string, Device> = {};
   for (const d of s.devices) devices[d.config.id] = d;
   app.devices = devices;
@@ -137,6 +138,7 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
   },
   'script-live': (p: { live: ScriptLive }) => {
     app.scriptLive = p.live;
+    checkFollower();
   },
   // Full state after switching mode or (re)connecting to a server.
   resync: (p: EngineState) => applyState(p),
@@ -346,6 +348,7 @@ export const scopeHasTimes = (scopeId: string) => !scopeId.startsWith('eos:') &&
 
 export { formatCueTime, parseCueTime } from './cueTime';
 import { formatCueTime } from './cueTime';
+import { layout } from './layout.svelte';
 
 /** "Cue 5", or "Cue 5 · 1:23 in" for a timed note. */
 export const noteCue = (n: Note) => `Cue ${n.cueNumber || '?'}${n.at ? ` · ${formatCueTime(n.at)} in` : ''}`;
@@ -675,3 +678,153 @@ export const deleteCueMark = (id: string) => call('delete_cue_mark', { id });
 export const DEFAULT_CUE_LABEL: Record<string, string> = { eos: 'LX', qlab: 'SQ', theatremix: 'MX' };
 export const markText = (m: CueMark) => `${m.label || DEFAULT_CUE_LABEL[m.deviceKind] || 'Q'} ${m.cueNumber}`.trim();
 
+
+// ── Following the script ─────────────────────────────────────────────────
+// One app at a time moves through the script line by line (keys, a clicker or
+// the on-screen buttons) and every app sees that line. The engine knows which
+// connection follows; this app remembers the name the engine gave it.
+
+/** Which connection this app is, to the engine, while it follows the script ('' = not following). */
+let followHolder = $state('');
+/** Set while this app means to follow: after a reconnect it takes the script back if no one else has. */
+let wantFollow = false;
+
+export const isFollower = () => !!followHolder && app.scriptLive.follower?.holder === followHolder;
+/** Another app is following the script: its name. */
+export const otherFollower = () => (app.scriptLive.follower && !isFollower() ? app.scriptLive.follower.name : '');
+/** Any app may follow the script, view-only ones too: it moves only the shared line. */
+export const canFollow = () => !!app.script && !app.status?.demo;
+
+function deviceName() {
+  const s = app.status?.settings;
+  return s?.deviceName?.trim() || (app.status?.clientOnly ? 'An iPad or phone' : 'The computer running the show');
+}
+
+export async function followScript(takeOver = false): Promise<boolean> {
+  if (!canFollow()) return false;
+  const r = await call<{ following: boolean; holder?: string; by?: string }>('follow_script', { name: deviceName(), takeOver });
+  if (!r) return false;
+  if (!r.following) {
+    if (!(await confirmAction(`${r.by} is following the script. Take over from it?`, 'Take over'))) return false;
+    return followScript(true);
+  }
+  followHolder = r.holder ?? '';
+  wantFollow = true;
+  app.scriptOpen = true;
+  return true;
+}
+
+export async function stopFollowingScript() {
+  wantFollow = false;
+  followHolder = '';
+  await call('stop_following_script');
+}
+
+export const toggleFollowScript = () => (isFollower() ? stopFollowingScript() : followScript());
+
+/** After every change of the live state: lost the script to another app, or (after a reconnect) take it back. */
+function checkFollower() {
+  const f = app.scriptLive.follower;
+  if (followHolder && f?.holder !== followHolder) followHolder = '';
+  if (wantFollow && !followHolder && !f && app.script) {
+    wantFollow = false; // one try; followScript sets it again
+    void followScript();
+  } else if (f && !followHolder) wantFollow = false;
+}
+
+/** Move the line forward (1) or back (-1). */
+export async function stepScript(dir: 1 | -1) {
+  const blocks = app.script?.blocks;
+  if (!blocks?.length || !isFollower()) return;
+  const i = blocks.findIndex((b) => b.id === app.scriptLive.line);
+  const j = Math.max(0, Math.min(blocks.length - 1, i < 0 ? 0 : i + dir));
+  await setScriptLine(blocks[j].id);
+}
+
+export async function setScriptLine(blockId: number) {
+  if (!isFollower() || app.scriptLive.line === blockId) return;
+  const before = app.scriptLive.line;
+  app.scriptLive.line = blockId; // move at once; the engine confirms
+  if ((await call('set_script_line', { blockId })) === undefined) app.scriptLive.line = before;
+}
+
+/** The keys that move the line, chosen on each device (a clicker usually sends Page Down / Page Up or arrows). */
+const FOLLOW_KEYS = 'cueview.followKeys';
+export const followKeys = $state<{ next: string; back: string }>({
+  next: 'ArrowDown',
+  back: 'ArrowUp',
+  ...JSON.parse(localStorage.getItem(FOLLOW_KEYS) ?? '{}'),
+});
+export function saveFollowKeys() {
+  localStorage.setItem(FOLLOW_KEYS, JSON.stringify(followKeys));
+}
+/** A key as people know it. */
+export function keyName(k: string) {
+  const names: Record<string, string> = {
+    ArrowDown: '↓', ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', ' ': 'Space', PageDown: 'Page Down', PageUp: 'Page Up', Enter: 'Return',
+  };
+  return names[k] ?? (k.length === 1 ? k.toUpperCase() : k);
+}
+
+// ── Text size ────────────────────────────────────────────────────────────
+// The whole page scales, like a browser's zoom, chosen on each device.
+
+const ZOOM_KEY = 'cueview.zoom';
+export const ZOOM_STEPS = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+export const zoom = $state({ scale: Number(localStorage.getItem(ZOOM_KEY)) || 1 });
+
+export async function setZoom(scale: number) {
+  zoom.scale = Math.min(2.5, Math.max(0.7, Math.round(scale * 100) / 100));
+  localStorage.setItem(ZOOM_KEY, String(zoom.scale));
+  await applyZoom();
+}
+export async function applyZoom() {
+  // Android's web view has no page zoom: scale with CSS instead.
+  if (/Android/i.test(navigator.userAgent)) {
+    document.documentElement.style.setProperty('zoom', String(zoom.scale));
+    return;
+  }
+  try {
+    await invoke('set_zoom', { scale: zoom.scale });
+  } catch {
+    document.documentElement.style.setProperty('zoom', String(zoom.scale));
+  }
+}
+export const zoomIn = () => setZoom(ZOOM_STEPS.find((z) => z > zoom.scale + 0.001) ?? 2.5);
+export const zoomOut = () => setZoom([...ZOOM_STEPS].reverse().find((z) => z < zoom.scale - 0.001) ?? 0.7);
+
+// ── Commands ─────────────────────────────────────────────────────────────
+// Menu bar items (Mac, Windows) and keyboard shortcuts (every app) run the
+// same commands. A shortcut may reach both the menu and the page: once is enough.
+
+const lastRun: Record<string, number> = {};
+export function runCommand(id: string) {
+  const now = Date.now();
+  if (now - (lastRun[id] ?? 0) < 400) return;
+  lastRun[id] = now;
+  switch (id) {
+    case 'new_show': return void newShow();
+    case 'open_show': return void openShow();
+    case 'save_show': return void saveShow();
+    case 'save_show_as': return void saveShowAs();
+    case 'import_script': if (canImportScript()) void chooseScriptFile(); return;
+    case 'settings': app.settingsOpen = true; return;
+    case 'view_script': app.stageMode = false; app.scriptOpen = true; return;
+    case 'view_stage': app.stageMode = !app.stageMode; return;
+    case 'view_notes': app.stageMode = false; layout.notesVisible = !layout.notesVisible; return;
+    case 'view_sidebar': layout.sidebarCollapsed = !layout.sidebarCollapsed; return;
+    case 'follow_script': void toggleFollowScript(); return;
+    case 'zoom_in': return void zoomIn();
+    case 'zoom_out': return void zoomOut();
+    case 'zoom_reset': return void setZoom(1);
+  }
+}
+
+/** What the menu bar should offer now. */
+export const menuState = () => ({
+  managesShows: managesShows() && !app.status?.demo,
+  canSave: canSaveShow(),
+  canImport: canImportScript(),
+  canFollow: canFollow(),
+  following: isFollower(),
+});

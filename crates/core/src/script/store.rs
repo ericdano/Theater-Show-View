@@ -8,6 +8,10 @@
 //! that mark becomes the current place, and marks whose cue is on standby are
 //! flagged. A TheatreMix cue's id is its number, so its marks work before the
 //! cue has ever fired.
+//!
+//! Between cues, one app at a time can be the script follower: someone
+//! moving through the script line by line (with keys or buttons) so every
+//! app shows the line the show is on. A marked cue firing moves that line too.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -50,6 +54,20 @@ pub struct Live {
     pub fired_at: u64,
     /// The cue on standby in each show (scope → cue id).
     pub standby: BTreeMap<String, String>,
+    /// The app moving through the script by hand, if any. Only one at a time.
+    pub follower: Option<Follower>,
+    /// The line (block id) the show is on: moved by the follower, and by marked cues firing.
+    pub line: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Follower {
+    /// Which connection: `local` for the app running the engine, `app<n>` for a connected app.
+    pub holder: String,
+    /// The name of the device, for others to see who it is.
+    pub name: String,
+    pub since: u64,
 }
 
 /// What is saved: `script.json` in the data folder, and in show files.
@@ -153,6 +171,7 @@ impl ScriptStore {
         saved.script = Some(script);
         clamp_marks(saved);
         live.current = live.current.take().filter(|id| saved.marks.iter().any(|m| &m.id == id));
+        keep_line(saved, live);
         self.save(saved);
         self.emit_script(saved);
         self.emit_live(live);
@@ -169,6 +188,7 @@ impl ScriptStore {
         saved.script = Some(script);
         clamp_marks(saved);
         live.current = live.current.take().filter(|id| saved.marks.iter().any(|m| &m.id == id));
+        keep_line(saved, live);
         self.save(saved);
         self.emit_script(saved);
         self.emit_live(live);
@@ -180,6 +200,8 @@ impl ScriptStore {
         let mut inner = self.inner.lock().unwrap();
         inner.0 = Saved::default();
         inner.1.current = None;
+        inner.1.line = None;
+        inner.1.follower = None;
         self.save(&inner.0);
         self.emit_script(&inner.0);
         self.emit_live(&inner.1);
@@ -228,6 +250,64 @@ impl ScriptStore {
     }
 }
 
+impl ScriptStore {
+    /// Become the script follower. Refused (with who has it) when another app
+    /// is following, unless `take_over`. Starts on the line the show is on.
+    pub fn follow(&self, holder: &str, name: &str, take_over: bool) -> Result<Value, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let (saved, live) = &mut *inner;
+        let script = saved.script.as_ref().ok_or("there's no script to follow")?;
+        if let Some(f) = &live.follower
+            && f.holder != holder
+            && !take_over
+        {
+            return Ok(json!({ "following": false, "by": f.name }));
+        }
+        let name = name.trim();
+        live.follower = Some(Follower {
+            holder: holder.to_string(),
+            name: if name.is_empty() { "Another device".into() } else { name.chars().take(60).collect() },
+            since: now_ms(),
+        });
+        if live.line.is_none() {
+            let at_cue = live.current.as_ref().and_then(|c| saved.marks.iter().find(|m| &m.id == c)).map(|m| m.block_id);
+            live.line = at_cue.or(script.blocks.first().map(|b| b.id));
+        }
+        self.emit_live(live);
+        Ok(json!({ "following": true, "holder": holder }))
+    }
+
+    /// Stop being the script follower (nothing happens if `holder` isn't it).
+    pub fn unfollow(&self, holder: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        let live = &mut inner.1;
+        if live.follower.as_ref().is_some_and(|f| f.holder == holder) {
+            live.follower = None;
+            self.emit_live(live);
+        }
+    }
+
+    /// The follower moves to a line.
+    pub fn set_line(&self, holder: &str, block_id: u32) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        let (saved, live) = &mut *inner;
+        match &live.follower {
+            Some(f) if f.holder == holder => {}
+            Some(f) => return Err(format!("{} is following the script now", f.name)),
+            None => return Err("follow the script first".into()),
+        }
+        let script = saved.script.as_ref().ok_or("there's no script to follow")?;
+        if !script.blocks.iter().any(|b| b.id == block_id) {
+            return Err("that line isn't in the script".into());
+        }
+        if live.line != Some(block_id) {
+            live.line = Some(block_id);
+            self.emit_live(live);
+        }
+        Ok(())
+    }
+}
+
 impl CueListener for ScriptStore {
     fn on_cue_events(&self, events: &[CueEvent]) {
         let mut inner = self.inner.lock().unwrap();
@@ -245,6 +325,7 @@ impl CueListener for ScriptStore {
                     if let Some(&i) = pick {
                         live.current = Some(saved.marks[i].id.clone());
                         live.fired_at = now_ms();
+                        live.line = Some(saved.marks[i].block_id);
                     }
                 }
                 CueEvent::Standby { scope, cue_id } => match cue_id {
@@ -279,6 +360,16 @@ fn check(script: &mut Script) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The show's line must still be in the script.
+fn keep_line(saved: &Saved, live: &mut Live) {
+    let blocks = saved.script.as_ref().map(|s| &s.blocks[..]).unwrap_or(&[]);
+    if let Some(l) = live.line
+        && !blocks.iter().any(|b| b.id == l)
+    {
+        live.line = None;
+    }
 }
 
 /// Keep each mark inside its block's text, and marks in script order.
@@ -405,6 +496,50 @@ mod tests {
 
         s.delete_mark(&m3.id).unwrap();
         assert!(s.state()["live"]["current"].is_null());
+    }
+
+    #[test]
+    fn one_script_follower_at_a_time() {
+        let (s, _) = store();
+        assert!(s.follow("local", "Booth", false).is_err(), "no script yet");
+        s.import(script(vec![
+            block(1, BlockKind::Dialogue, Some("Otto"), "One."),
+            block(2, BlockKind::Dialogue, Some("Otto"), "Two."),
+            block(3, BlockKind::Dialogue, Some("Otto"), "Three."),
+        ]))
+        .unwrap();
+        let m3 = s.save_mark(mark(3, 0, "W", "c3")).unwrap();
+
+        // Nobody follows: moving is refused.
+        assert!(s.set_line("app1", 2).is_err());
+        // The first app to ask follows, starting at the top.
+        assert_eq!(s.follow("app1", "SM iPad", false).unwrap()["following"], true);
+        assert_eq!(s.state()["live"]["line"], 1);
+        assert_eq!(s.state()["live"]["follower"]["name"], "SM iPad");
+        // Another app is told who has it, and can't move the line.
+        assert_eq!(s.follow("app2", "Booth", false).unwrap(), json!({ "following": false, "by": "SM iPad" }));
+        assert!(s.set_line("app2", 3).is_err());
+        s.set_line("app1", 2).unwrap();
+        assert_eq!(s.state()["live"]["line"], 2);
+        assert!(s.set_line("app1", 99).is_err(), "not a line in the script");
+
+        // A marked cue firing moves the line to it.
+        s.on_cue_events(&[CueEvent::Fired { scope: "W".into(), cue_id: "c3".into() }]);
+        assert_eq!(s.state()["live"]["current"], json!(m3.id));
+        assert_eq!(s.state()["live"]["line"], 3);
+
+        // Taking over, then the old follower letting go changes nothing.
+        assert_eq!(s.follow("app2", "Booth", true).unwrap()["following"], true);
+        s.unfollow("app1");
+        assert_eq!(s.state()["live"]["follower"]["holder"], "app2");
+        s.unfollow("app2");
+        assert!(s.state()["live"]["follower"].is_null());
+        // The line stays where the show was.
+        assert_eq!(s.state()["live"]["line"], 3);
+
+        // A correction that drops the line clears it.
+        s.update(script(vec![block(1, BlockKind::Dialogue, Some("Otto"), "One.")])).unwrap();
+        assert!(s.state()["live"]["line"].is_null());
     }
 
     #[test]

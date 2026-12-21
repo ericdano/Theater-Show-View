@@ -302,6 +302,7 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
         return;
     }
     let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
+    let holder = format!("app{id}");
     let (kick_tx, mut kick) = tokio::sync::watch::channel(false);
     let since = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let info = SessionInfo { id, name: client.trim().to_string(), address: peer.ip(), role, since };
@@ -332,7 +333,8 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
                 match msg {
                     Message::Text(t) => {
                         let reply = match serde_json::from_str::<ClientMsg>(&t) {
-                            Ok(ClientMsg::Request { id, req }) => {
+                            Ok(ClientMsg::Request { id, mut req }) => {
+                                req.set_holder(&holder);
                                 let watch = matches!(req, Request::WatchCamera { .. });
                                 if let Request::StopWatching { session } = &req {
                                     watching.retain(|s| s != session);
@@ -384,6 +386,8 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
         }
     }
     shared.sessions.lock().unwrap().remove(&id);
+    // An app that goes stops being the script follower.
+    shared.core.script.unfollow(&holder);
     for s in watching {
         shared.core.cameras.stop_watching(&s);
     }

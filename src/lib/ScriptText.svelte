@@ -2,13 +2,15 @@
   A script, set out as a book: headings, speakers, lyrics, stage directions,
   side-by-side sections as two columns, and cue marks in the text where each
   cue is called. Follows the show: the mark whose cue fired last is lit, and
-  marks whose cue is on standby are flagged.
+  marks whose cue is on standby are flagged. The line the script follower is
+  on is lit too, and while this app follows, tapping a line moves there. Cues
+  with a Stage Crew note show ✎.
   Used by the script view (where marks can be placed and changed) and by the
   Stage view's Script panel (read-only).
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { markText } from './store.svelte';
+  import { app, markText } from './store.svelte';
   import type { CueMark, Script, ScriptBlock, ScriptLive } from './types';
 
   let {
@@ -20,6 +22,9 @@
     character = '',
     compact = false,
     flash = null,
+    line = null,
+    following = false,
+    online,
     onpick,
     onmark,
   }: {
@@ -36,6 +41,11 @@
     compact?: boolean;
     /** A block to point out briefly (a Find result). */
     flash?: number | null;
+    /** The line the show is on (block id). */
+    line?: number | null;
+    /** This app follows the script: tapping a line moves there (`online`). */
+    following?: boolean;
+    online?: (blockId: number) => void;
     onpick?: (blockId: number, at: number, x: number, y: number) => void;
     onmark?: (mark: CueMark, x: number, y: number) => void;
   } = $props();
@@ -124,6 +134,13 @@
     tick().then(() => el?.querySelector(`[data-mark="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   });
   $effect(() => {
+    const id = line;
+    if (!follow || id == null || !el) return;
+    tick().then(() => el?.querySelector(`[data-block="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+  });
+  /** Cues that have a Stage Crew note (show and cue id). */
+  const noted = $derived(new Set(app.notes.map((n) => `${n.scope}\u0000${n.cueId}`)));
+  $effect(() => {
     if (flash == null || !el) return;
     el.querySelector(`[data-block="${flash}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
@@ -160,7 +177,11 @@
   }
 
   function click(e: MouseEvent) {
-    if (!marking) return;
+    if (!marking) {
+      const b = following ? (e.target as Element).closest<HTMLElement>('[data-block]') : null;
+      if (b) online?.(Number(b.dataset.block));
+      return;
+    }
     const chip = (e.target as Element).closest<HTMLElement>('[data-mark]');
     if (chip) {
       const m = marks.find((k) => k.id === chip.dataset.mark);
@@ -177,6 +198,7 @@
   <div
     class="b {b.kind}"
     class:here={current?.blockId === b.id}
+    class:line={line === b.id}
     class:faded={character && (b.kind === 'dialogue' || b.kind === 'lyric') && !speaks(b)}
     class:flash={flash === b.id}
     data-block={b.id}
@@ -188,15 +210,16 @@
           class="cue {p.mark.deviceKind}"
           class:now={p.mark.id === live.current}
           class:sb={standby(p.mark)}
+          class:noted={noted.has(`${p.mark.scope}\u0000${p.mark.cueId}`)}
           data-mark={p.mark.id}
           tabindex={marking ? 0 : -1}
-          title="{p.mark.cueName || 'Cue ' + p.mark.cueNumber}{p.mark.scopeName ? ` · ${p.mark.scopeName}` : ''}"
+          title="{p.mark.cueName || 'Cue ' + p.mark.cueNumber}{p.mark.scopeName ? ` · ${p.mark.scopeName}` : ''}{noted.has(`${p.mark.scope}\u0000${p.mark.cueId}`) ? ' · has a Stage Crew note' : ''}"
         >{markText(p.mark)}</button>{:else}<span data-start={p.start}>{p.text}</span>{/if}{/each}</div>
   </div>
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="script" class:compact class:marking bind:this={el} onclick={click}>
+<div class="script" class:compact class:marking class:following bind:this={el} onclick={click}>
   {#each units as u (u.pair ? `p${u.id}` : u.block.id)}
     {#if u.pair}
       <div class="pair" title="Sung or spoken at the same time">
@@ -215,6 +238,9 @@
   .script.marking { cursor: text; }
   .b { position: relative; margin: 0 0 0.7em; padding: 2px 6px; border-radius: 6px; scroll-margin: 30vh; }
   .b.here { background: rgba(97, 198, 80, 0.14); box-shadow: inset 3px 0 0 var(--live); }
+  .b.line { background: rgba(74, 158, 255, 0.14); box-shadow: inset 3px 0 0 #4a9eff; }
+  .b.here.line { background: rgba(97, 198, 80, 0.16); box-shadow: inset 3px 0 0 var(--live), inset 6px 0 0 #4a9eff; }
+  .following:not(.marking) .b { cursor: pointer; }
   .b.faded { opacity: 0.35; }
   .b.flash { animation: flash 1.6s ease-out; }
   @keyframes flash { from { background: rgba(74, 158, 255, 0.45); } to { background: transparent; } }
@@ -246,5 +272,6 @@
   .marking .cue { cursor: pointer; }
   .marking .cue:hover { border-color: #fff; }
   .cue.sb { border-color: var(--warn); box-shadow: 0 0 0 2px rgba(230, 177, 60, 0.35); }
+  .cue.noted::after { content: ' ✎'; font-weight: 400; }
   .cue.now { background: var(--live); color: #0d1f0a; box-shadow: 0 0 0 2px rgba(97, 198, 80, 0.4); }
 </style>

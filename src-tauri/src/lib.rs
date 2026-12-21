@@ -26,6 +26,8 @@ use tokio::sync::Mutex;
 mod sparkle;
 #[cfg(windows)]
 mod updater;
+#[cfg(desktop)]
+mod menu;
 
 /// The iOS (and any mobile) app is a client only: it connects to a Theater Show View
 /// server and never contacts show devices itself.
@@ -282,6 +284,23 @@ async fn call(state: tauri::State<'_, AppState>, req: Request) -> Result<Value, 
             _ => Err("not connected: enter the Theater Show View server's address in Settings".into()),
         },
     }
+}
+
+/// The page says what's possible now, for the menu bar (Mac and Windows).
+#[tauri::command]
+fn menu_state(app: tauri::AppHandle, state: Value) {
+    #[cfg(desktop)]
+    if let Ok(s) = serde_json::from_value::<menu::MenuState>(state) {
+        menu::update(&app, &s);
+    }
+    #[cfg(not(desktop))]
+    let _ = (app, state);
+}
+
+/// Scale the whole page (text and all), like a browser's zoom. 1.0 = actual size.
+#[tauri::command]
+fn set_zoom(webview: tauri::Webview, scale: f64) -> Result<(), String> {
+    webview.set_zoom(scale.clamp(0.5, 3.0)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -561,6 +580,10 @@ pub fn run() {
                 log::error!("settings: {e}");
             }
             app.manage(state);
+            #[cfg(desktop)]
+            if let Err(e) = menu::install(app.handle()) {
+                log::error!("menu: {e}");
+            }
             #[cfg(target_os = "macos")]
             {
                 let handle = app.handle().clone();
@@ -594,7 +617,9 @@ pub fn run() {
             server_disconnect,
             server_allow,
             check_for_updates,
-            install_update
+            install_update,
+            menu_state,
+            set_zoom
         ])
         .run(tauri::generate_context!())
         .expect("error while running Theater Show View");

@@ -3,11 +3,13 @@
   what the book calls it (LX, SQ…). QLab and Eos cues come from their cue lists;
   TheatreMix doesn't share its list, so its cue is typed (cues seen firing are
   suggested). A new mark suggests the cue after the previous mark's cue.
+  A Stage Crew note can be written on the cue at the same time; notes already
+  on the cue are listed, to open in the note editor.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { DEFAULT_CUE_LABEL, app, deleteCueMark, displayName, kindLabel, saveCueMark, scopesOf } from './store.svelte';
-  import type { CueMark, Device } from './types';
+  import { DEFAULT_CUE_LABEL, app, deleteCueMark, displayName, kindLabel, saveCueMark, saveNote, scopesOf } from './store.svelte';
+  import type { CueMark, Device, Note, Trigger } from './types';
 
   let {
     draft,
@@ -98,6 +100,26 @@
   let busy = $state(false);
   let problem = $state('');
 
+  /** The cue chosen now (show and cue id), for its Stage Crew notes. */
+  const target = $derived.by(() => {
+    const before = existing ? { scope: init.draft.scope, cueId: init.draft.cueId } : null;
+    if (!scope) return before;
+    if (tmix) return number.trim() ? { scope: scope.id, cueId: number.trim() } : null;
+    const c = list?.cues.find((k) => k.id === cueId);
+    return c ? { scope: scope.id, cueId: c.id } : before?.scope === scope.id ? before : null;
+  });
+  const cueNotes = $derived(target ? app.notes.filter((n) => n.scope === target.scope && n.cueId === target.cueId) : []);
+  let noteOpen = $state(false);
+  let noteTitle = $state('');
+  let noteBody = $state('');
+  let noteTrigger = $state<Trigger>('go');
+
+  /** Open a note already on this cue in the note editor. */
+  function editNote(n: Note) {
+    onclose();
+    app.editing = { ...n };
+  }
+
   async function save() {
     problem = '';
     const d = device;
@@ -119,6 +141,17 @@
     }
     busy = true;
     const saved = await saveCueMark(m);
+    if (saved && noteOpen && (noteTitle.trim() || noteBody.trim())) {
+      // The note goes on the cue the mark names, like one made from the cue list.
+      const note: Note = {
+        id: '', scope: saved.scope, scopeName: saved.scopeName, cueId: saved.cueId, cueNumber: saved.cueNumber, cueName: saved.cueName,
+        trigger: noteTrigger, title: noteTitle.trim(), body: noteBody.trim(), at: null, updatedAt: 0,
+      };
+      if (!(await saveNote(note))) {
+        busy = false;
+        return void (problem = `The cue is placed, but the note wasn't saved: ${app.error || 'try again'}.`);
+      }
+    }
     busy = false;
     if (!saved) return;
     if (d) {
@@ -136,7 +169,7 @@
 
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') onclose();
-    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement)) {
       e.preventDefault();
       save();
     }
@@ -149,7 +182,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="veil" onclick={onclose}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="pop" role="dialog" tabindex="-1" aria-label={existing ? 'Change cue' : 'Place a cue'} style:left="{left}px" style:top="{top}px" bind:this={el} onkeydown={key}>
+<div class="pop" role="dialog" tabindex="-1" aria-label={existing ? 'Change cue' : 'Place a cue'} style:left="{left}px" style:top="{top}px" style:max-height="min(580px, calc(100vh - {top + 8}px))" bind:this={el} onkeydown={key}>
   <header>
     <strong>{existing ? 'Change cue' : 'Place a cue'}</strong>
     <button class="icon" aria-label="Close" onclick={onclose}>✕</button>
@@ -212,6 +245,27 @@
       Called as
       <input bind:value={label} maxlength="12" placeholder={DEFAULT_CUE_LABEL[device?.config.kind ?? ''] ?? 'Q'} />
     </label>
+    <div class="crew">
+      {#each cueNotes as n (n.id)}
+        <button type="button" class="note" onclick={() => editNote(n)} title="Open this Stage Crew note">
+          <span class="ntext">✎ {n.title || n.body.split('\n')[0] || 'Note that clears the screen'}</span>
+          <span class="dim">Edit…</span>
+        </button>
+      {/each}
+      {#if noteOpen}
+        <span class="nlabel">Stage Crew note on this cue</span>
+        <input bind:value={noteTitle} placeholder="Title, e.g. Scene 2 shift: SL wagon" aria-label="Note title" />
+        <textarea rows="3" bind:value={noteBody} placeholder="What crew need to know or do from this cue" aria-label="Note"></textarea>
+        <select bind:value={noteTrigger} aria-label="When crew act on the note">
+          <option value="go">Crew act on the GO</option>
+          <option value="standby">Flag it on standby, before the GO</option>
+        </select>
+      {:else}
+        <button type="button" class="addnote" onclick={() => (noteOpen = true)} disabled={!target && !tmix}>
+          ＋ {cueNotes.length ? 'Another Stage Crew note' : 'Stage Crew note'} on this cue
+        </button>
+      {/if}
+    </div>
   {/if}
   {#if problem}<p class="problem">{problem}</p>{/if}
   <footer>
@@ -227,8 +281,15 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 30; }
+  .crew { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid #333; padding-top: 7px; }
+  .crew textarea { resize: vertical; font: inherit; font-size: 13px; }
+  .nlabel { font-size: 13px; color: var(--dim); }
+  .note { display: flex; gap: 8px; justify-content: space-between; text-align: left; font-size: 13px; padding: 4px 8px; }
+  .ntext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .addnote { align-self: flex-start; font-size: 13px; background: none; border: none; color: var(--accent); padding: 2px 0; }
+  .addnote:hover { color: var(--text); background: none; }
   .pop {
-    position: fixed; z-index: 31; width: 330px; max-height: 460px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+    position: fixed; z-index: 31; width: 330px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
     background: var(--bg2); border: 1px solid #3a3a3e; border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
   }
   header, footer { display: flex; align-items: center; gap: 6px; }

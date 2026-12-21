@@ -134,3 +134,54 @@ async fn apps_share_one_device_connection_and_notes() {
     bad.stop();
     core.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_app_follows_the_script_and_lets_go_when_it_leaves() {
+    use cueview_core::script::{Block, BlockKind, Script};
+    let core = Core::start(CoreConfig { data_dir: None, networks: vec![], discovery: false }, vec![]);
+    let block = |id, text: &str| Block {
+        id,
+        kind: BlockKind::Dialogue,
+        speaker: Some("Otto".into()),
+        text: text.into(),
+        page: 0,
+        parallel: None,
+        column: 0,
+        number: None,
+    };
+    let script = Script { title: "Midnight".into(), source: String::new(), blocks: vec![block(1, "One."), block(2, "Two.")] };
+    core.handle(Request::ImportScript { script }, Role::Edit).await.unwrap();
+    let srv = server::start(
+        core.clone(),
+        ServerConfig { listen: "127.0.0.1:0".parse().unwrap(), view_passcode: "crew".into(), edit_passcode: "sm".into(), name: "t".into() },
+    )
+    .await
+    .unwrap();
+    let addr = srv.addr.to_string();
+    let a = RemoteClient::start(&addr, "sm", "SM iPad", Arc::new(Log::default()));
+    // A view-only app may follow the script too.
+    let b = RemoteClient::start(&addr, "crew", "Booth", Arc::new(Log::default()));
+    assert!(until(|| a.status().state == "live" && b.status().state == "live", 5).await);
+
+    let follow = |name: &str, take_over| Request::FollowScript { name: name.into(), take_over, holder: String::new() };
+    let line = |block_id| Request::SetScriptLine { block_id, holder: String::new() };
+    // An app can't claim to be another connection: the server names it.
+    let r = a.request(Request::FollowScript { name: "SM iPad".into(), take_over: false, holder: "local".into() }).await.unwrap();
+    assert_eq!(r["following"], true);
+    assert_ne!(r["holder"], "local");
+    // The other app is told who follows, and can't move the line; the follower can.
+    assert_eq!(b.request(follow("Booth", false)).await.unwrap()["by"], "SM iPad");
+    assert!(b.request(line(2)).await.is_err());
+    a.request(line(2)).await.unwrap();
+    // Neither can the app running the engine, without taking over.
+    assert!(core.handle(line(1), Role::Edit).await.is_err());
+    assert_eq!(core.script.state()["live"]["line"], 2);
+
+    // The follower's app goes: the script is free to follow again.
+    a.stop();
+    assert!(until(|| core.script.state()["live"]["follower"].is_null(), 5).await);
+    assert_eq!(b.request(follow("Booth", false)).await.unwrap()["following"], true);
+    b.stop();
+    srv.stop();
+    core.shutdown();
+}

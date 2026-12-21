@@ -1,11 +1,16 @@
 <!--
   The show's script in the main area: follows the show as marked cues fire.
   With edit access, "Mark cues" places cues in the text (click a word) and
-  changes them (click a cue). Importing and correcting the text happen on a
+  changes them (click a cue), and "Follow the script" makes this app the one
+  moving through the script line by line (keys, a clicker, the ▲ ▼ buttons or
+  tapping a line) for every app to see. Importing and correcting the text happen on a
   Mac or Windows computer (see ScriptReview.svelte).
 -->
 <script lang="ts">
-  import { app, canEdit, canImportScript, chooseScriptFile, editScript, removeScript, saveCueMark } from './store.svelte';
+  import {
+    app, canEdit, canFollow, canImportScript, chooseScriptFile, editScript, followKeys, isFollower, keyName, otherFollower, removeScript,
+    saveCueMark, setScriptLine, stepScript, toggleFollowScript,
+  } from './store.svelte';
   import { layout } from './layout.svelte';
   import type { CueMark } from './types';
   import ScriptText from './ScriptText.svelte';
@@ -31,6 +36,9 @@
   });
   const current = $derived(app.marks.find((m) => m.id === app.scriptLive.current));
   const currentBlock = $derived(script?.blocks.find((b) => b.id === current?.blockId));
+  const following = $derived(isFollower());
+  const other = $derived(otherFollower());
+  const device = $derived(app.selectedId ? app.devices[app.selectedId] : undefined);
 
   function pick(blockId: number, at: number, x: number, y: number) {
     if (moving) {
@@ -82,6 +90,10 @@
       <span class="dim">{script.source}{app.marks.length ? ` · ${app.marks.length} cue${app.marks.length === 1 ? '' : 's'} marked` : ''}</span>
     {/if}
   </div>
+  <button onclick={() => (app.stageMode = true)} title="Full-screen view for the stage crew (⇧⌘F)">Stage view</button>
+  {#if device}
+    <button class:on={layout.notesVisible} title="Show or hide Stage Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
+  {/if}
   {#if canImportScript()}
     {#if script}<button onclick={editScript} title="Correct speakers, line types and text">Edit script…</button>{/if}
     <button onclick={chooseScriptFile} title="Read a PDF or Word file">{script ? 'Import again…' : 'Import a script…'}</button>
@@ -91,7 +103,7 @@
 
 {#if script}
   <div class="bar">
-    <label class="check" title="Keep the cue that fired last in view"><input type="checkbox" bind:checked={follow} /> Follow the show</label>
+    <label class="check" title="Keep the show's place in view as cues fire and the script is followed"><input type="checkbox" bind:checked={follow} /> Scroll with the show</label>
     <form class="find" onsubmit={findNext}>
       <input type="search" bind:value={find} placeholder="Find in the script" aria-label="Find in the script" />
     </form>
@@ -103,6 +115,14 @@
     {#if current}
       <span class="place" title="The last marked cue that fired">At {current.label || ''} {current.cueNumber}{currentBlock?.speaker ? ` · ${currentBlock.speaker}` : ''}</span>
     {/if}
+    {#if other}
+      <span class="who" title="Only one app at a time follows the script">Followed by {other}</span>
+    {/if}
+    {#if canFollow()}
+      <button class:primary={following} onclick={toggleFollowScript} title="Move through the script line by line for every app to see. One app at a time. (⇧⌘L)">
+        {following ? 'Stop following' : 'Follow the script'}
+      </button>
+    {/if}
     {#if canEdit() && !app.status?.demo}
       <button class:primary={marking} onclick={() => ((marking = !marking), (moving = null))} title="Click a word to place a cue there; click a cue to change it">
         {marking ? 'Done marking' : 'Mark cues'}
@@ -113,19 +133,34 @@
     <div class="banner">Click where {moving.label} {moving.cueNumber} goes. <button onclick={() => (moving = null)}>Cancel</button></div>
   {:else if marking}
     <div class="banner hint">Click a word to place a cue before it. Click a cue to change, move or remove it.</div>
+  {:else if following}
+    <div class="banner follow">
+      You're following the script: {keyName(followKeys.next)} next line, {keyName(followKeys.back)} back, or tap a line. Every app shows this line.
+    </div>
   {/if}
-  <div class="scroll">
-    <ScriptText
-      {script}
-      marks={app.marks}
-      live={app.scriptLive}
-      {follow}
-      marking={marking || !!moving}
-      {character}
-      {flash}
-      onpick={pick}
-      onmark={(m, x, y) => (moving ? null : (editor = { draft: { ...m }, x, y }))}
-    />
+  <div class="area">
+    <div class="scroll">
+      <ScriptText
+        {script}
+        marks={app.marks}
+        live={app.scriptLive}
+        {follow}
+        marking={marking || !!moving}
+        {character}
+        {flash}
+        line={app.scriptLive.line ?? null}
+        following={following && !marking && !moving}
+        online={setScriptLine}
+        onpick={pick}
+        onmark={(m, x, y) => (moving ? null : (editor = { draft: { ...m }, x, y }))}
+      />
+    </div>
+    {#if following}
+      <div class="pad" aria-label="Move through the script">
+        <button onclick={() => stepScript(-1)} title="Back a line ({keyName(followKeys.back)})" aria-label="Back a line">▲</button>
+        <button onclick={() => stepScript(1)} title="Next line ({keyName(followKeys.next)})" aria-label="Next line">▼</button>
+      </div>
+    {/if}
   </div>
 {:else}
   <div class="empty">
@@ -159,6 +194,12 @@
   .place { font-size: 13px; color: var(--live); white-space: nowrap; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #3a2a14; color: #f3d9a4; font-size: 13px; }
   .banner.hint { background: #1d2633; color: #b9cde6; }
+  .banner.follow { background: #16301f; color: #bfe6b8; }
+  .who { font-size: 13px; color: #9fd3ff; white-space: nowrap; }
+  header button.on { background: #2e3440; }
+  .area { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .pad { position: absolute; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
+  .pad button { width: 64px; height: 56px; font-size: 22px; border-radius: 12px; background: #1f2a22; border: 1px solid #3c6a48; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
   .scroll { flex: 1; overflow-y: auto; min-height: 0; padding-left: 40px; }
   @media (max-width: 900px) { .scroll { padding-left: 0; } }
   .empty { margin: auto; text-align: center; max-width: 460px; padding: 24px; }

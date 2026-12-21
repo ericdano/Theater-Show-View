@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, managesShows, openShow, saveShow, saveShowAs, start } from '$lib/store.svelte';
+  import { app, applyZoom, followKeys, isFollower, menuState, runCommand, start, stepScript, zoom } from '$lib/store.svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import Sidebar from '$lib/Sidebar.svelte';
   import DeviceView from '$lib/DeviceView.svelte';
   import NotesPanel from '$lib/NotesPanel.svelte';
@@ -40,12 +42,27 @@
     // On a phone the device list opens over the page: start with it closed.
     if (narrow) layout.sidebarCollapsed = true;
     mq.addEventListener('change', (e) => (narrow = e.matches));
+    if (zoom.scale !== 1) void applyZoom();
+    // The menu bar (Mac, Windows) runs the same commands as the shortcuts below.
+    const unlisten = listen<string>('menu', (e) => runCommand(e.payload));
     const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'b') { layout.sidebarCollapsed = !layout.sidebarCollapsed; e.preventDefault(); }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') { layout.notesVisible = !layout.notesVisible; e.preventDefault(); }
-      // Show files: Save, Save As, Open.
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { if (e.shiftKey) saveShowAs(); else saveShow(); e.preventDefault(); }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'o' && managesShows()) { openShow(); e.preventDefault(); }
+      const k = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        // The same shortcuts as the menu bar, for iPads with a keyboard too.
+        const cmd = e.shiftKey
+          ? { n: 'view_notes', s: 'save_show_as', p: 'view_script', f: 'view_stage', l: 'follow_script', '+': 'zoom_in' }[k]
+          : { b: 'view_sidebar', s: 'save_show', o: 'open_show', n: 'new_show', i: 'import_script', ',': 'settings', '=': 'zoom_in', '+': 'zoom_in', '-': 'zoom_out', '0': 'zoom_reset' }[k];
+        if (cmd) {
+          runCommand(cmd);
+          e.preventDefault();
+          return;
+        }
+      }
+      if (isFollower() && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === followKeys.next || e.key === followKeys.back) && !busyTyping(e)) {
+        void stepScript(e.key === followKeys.next ? 1 : -1);
+        e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape' && app.stageMode) {
         // In Arrange mode, Esc finishes arranging first.
         if (board.arranging) board.arranging = false;
@@ -53,7 +70,23 @@
       }
     };
     window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('keydown', key);
+      void unlisten.then((f) => f());
+    };
+  });
+
+  /** Keys meant for a text field, a dialog or arranging Stage view, not for following the script. */
+  function busyTyping(e: KeyboardEvent) {
+    const t = e.target instanceof Element ? e.target : null;
+    if (t?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return true;
+    return !!(app.editing || app.settingsOpen || app.scriptReview || app.csvImportOpen || board.arranging);
+  }
+
+  // Tell the menu bar what can be done now (greyed out otherwise).
+  $effect(() => {
+    if (kiosk || !app.status || app.status.clientOnly) return;
+    void invoke('menu_state', { state: menuState() }).catch(() => {});
   });
 
   const device = $derived(app.selectedId ? app.devices[app.selectedId] : undefined);
@@ -68,7 +101,7 @@
   const dock = $derived(narrow ? 'bottom' : layout.notesDock);
   const side = $derived(dock === 'left' || dock === 'right');
   const notesFirst = $derived(dock === 'left' || dock === 'top');
-  const showNotes = $derived(!!device && !app.scriptOpen && layout.notesVisible);
+  const showNotes = $derived(!!device && layout.notesVisible);
 </script>
 
 {#snippet notes()}

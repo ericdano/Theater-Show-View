@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, canEdit, exportAllNotes, importAllNotes, saveSettings } from './store.svelte';
+  import { app, canEdit, exportAllNotes, followKeys, importAllNotes, keyName, saveFollowKeys, saveSettings, setZoom, zoom } from './store.svelte';
   import type { Settings } from './types';
   import { getVersion } from '@tauri-apps/api/app';
   import { checkForUpdates, installUpdate, updates } from './updates.svelte';
@@ -23,6 +23,21 @@
   const port = $derived(status?.share?.port ?? (s.share.port || 47100));
   // Notes held by the engine this app is using now (this computer, or the server).
   const noteShows = $derived(new Set(app.notes.map((n) => n.scope)).size);
+
+  // Keys that move the script follower's line: press one to choose it.
+  let capturing = $state<'next' | 'back' | null>(null);
+  function captureKey(e: KeyboardEvent) {
+    if (!capturing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') return void (capturing = null);
+    if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(e.key) || e.metaKey || e.ctrlKey) return;
+    const other = capturing === 'next' ? 'back' : 'next';
+    if (followKeys[other] === e.key) followKeys[other] = followKeys[capturing]; // swap rather than clash
+    followKeys[capturing] = e.key;
+    saveFollowKeys();
+    capturing = null;
+  }
 
   let version = $state('');
   getVersion().then((v) => (version = v)).catch(() => {});
@@ -141,6 +156,40 @@
       </fieldset>
     {/if}
 
+    <fieldset>
+      <legend>On this device</legend>
+      <label>
+        <span>Text size <b>{Math.round(zoom.scale * 100)}%</b></span>
+        <span class="zoomrow">
+          <button type="button" onclick={() => setZoom(zoom.scale - 0.05)} aria-label="Smaller">A−</button>
+          <input type="range" min="0.7" max="2.5" step="0.05" value={zoom.scale} oninput={(e) => setZoom(Number(e.currentTarget.value))} aria-label="Text size" />
+          <button type="button" onclick={() => setZoom(zoom.scale + 0.05)} aria-label="Bigger">A+</button>
+          <button type="button" onclick={() => setZoom(1)} disabled={zoom.scale === 1}>Actual size</button>
+        </span>
+      </label>
+      <p class="dim small">
+        Everything in the window scales{status?.clientOnly ? '' : ' (also View ▸ Make Text Bigger, ⌘+ and ⌘−; Ctrl on Windows)'}. Kept on this device only.
+      </p>
+      <div class="keys">
+        <span>Script follower keys</span>
+        <span class="keyrow">
+          Next line
+          <button type="button" class:capturing={capturing === 'next'} onclick={() => (capturing = 'next')} onkeydown={captureKey} onblur={() => (capturing = null)}>
+            {capturing === 'next' ? 'Press a key…' : keyName(followKeys.next)}
+          </button>
+          Back
+          <button type="button" class:capturing={capturing === 'back'} onclick={() => (capturing = 'back')} onkeydown={captureKey} onblur={() => (capturing = null)}>
+            {capturing === 'back' ? 'Press a key…' : keyName(followKeys.back)}
+          </button>
+          <button type="button" class="linkish" onclick={() => ((followKeys.next = 'ArrowDown'), (followKeys.back = 'ArrowUp'), saveFollowKeys())}>Reset</button>
+        </span>
+      </div>
+      <p class="dim small">
+        While this app follows the script (Follow the script, in the script view), these keys move the line for every app. Click a key above,
+        then press the key or clicker button to use. Presentation clickers usually send Page Down and Page Up, or the arrow keys.
+      </p>
+    </fieldset>
+
     {#if status?.updates}
       <fieldset>
         <legend>Updates</legend>
@@ -210,4 +259,9 @@
   .licenses { margin: 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font-size: 11px; color: var(--dim); background: #18181b; padding: 8px; border-radius: 8px; }
   .notes { margin: 0; max-height: 20vh; overflow: auto; white-space: pre-wrap; font: inherit; font-size: 13px; color: var(--dim); }
   .grow { flex: 1; }
+  .zoomrow, .keyrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .zoomrow input { flex: 1; min-width: 120px; }
+  .keys { display: grid; gap: 6px; }
+  .keyrow button { min-width: 90px; }
+  .keyrow button.capturing { border-color: var(--accent); color: var(--accent); }
 </style>
