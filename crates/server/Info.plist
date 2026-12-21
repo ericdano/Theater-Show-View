@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Built into the macOS server binary (build.rs), so the Mac can ask for
+     camera access when a USB camera on the server computer is used. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.theatershowview.server</string>
+  <key>CFBundleName</key>
+  <string>theatershowview-server</string>
+  <key>NSCameraUsageDescription</key>
+  <string>The Theater Show View server sends the picture from a USB camera on this Mac to the apps watching it.</string>
+</dict>
+</plist>

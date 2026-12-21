@@ -27,7 +27,8 @@
   "bundle": {
     "active": true,
     "macOS": {
-      "infoPlist": "Info.macos.plist"
+      "infoPlist": "Info.macos.plist",
+      "entitlements": "Entitlements.macos.plist"
     },
     "targets": "all",
     "icon": [

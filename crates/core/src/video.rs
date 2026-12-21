@@ -1,4 +1,5 @@
-//! Cameras: RTSP video from IP cameras, relayed to Theater Show View apps over WebRTC.
+//! Cameras: RTSP video from IP cameras, and USB cameras plugged into this
+//! computer, relayed to Theater Show View apps over WebRTC.
 //!
 //! The server (or a standalone app) stores each camera's RTSP address and pulls
 //! its H.264 video only while someone is watching: one RTSP connection per
@@ -15,10 +16,14 @@
 //! A new viewer's picture starts at the camera's next key frame, since an RTSP
 //! camera can't be asked for one. Cameras that send a key frame every second or
 //! two start quickest.
+//!
+//! A USB camera (see [`crate::usbcam`]) is encoded to H.264 on this computer,
+//! only while someone watches, and makes a key frame whenever a viewer joins.
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -59,6 +64,30 @@ pub struct CameraConfig {
     pub url: String,
     pub username: String,
     pub password: String,
+    /// A USB camera on this computer instead of an RTSP address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usb: Option<UsbSource>,
+}
+
+/// A USB camera plugged into the computer running the show.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UsbSource {
+    /// The system's id for the camera.
+    pub device: String,
+    /// Its name when chosen, to show while it is unplugged.
+    pub device_name: String,
+    /// Picture size asked for (1920×1080 or 1280×720); the camera may give another.
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+impl UsbSource {
+    fn settings(&self) -> crate::usbcam::Settings {
+        let (width, height) = if self.width == 0 || self.height == 0 { (1280, 720) } else { (self.width, self.height) };
+        crate::usbcam::Settings { width, height, fps: if self.fps == 0 { 30 } else { self.fps.clamp(5, 60) } }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -83,6 +112,8 @@ pub struct CameraInfo {
     pub url: String,
     pub username: String,
     pub has_password: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usb: Option<UsbSource>,
     pub status: CameraStatus,
 }
 
@@ -153,6 +184,14 @@ struct Cam {
     last_ts: i64,
     /// When the last viewer left (the puller stops [`LINGER`] later).
     empty_since: Option<Instant>,
+    /// Asks a running USB camera for a key frame.
+    key: Option<Arc<AtomicBool>>,
+}
+
+impl Cam {
+    fn new(config: CameraConfig) -> Cam {
+        Cam { config, status: idle(), pull: None, last_ts: 0, empty_since: None, key: None }
+    }
 }
 
 #[derive(Default)]
@@ -183,7 +222,7 @@ impl Cameras {
         let saved: Vec<CameraConfig> = path.as_ref().and_then(|p| crate::store::load_json(p)).unwrap_or_default();
         let cams = saved
             .into_iter()
-            .map(|config| Cam { config, status: idle(), pull: None, last_ts: 0, empty_since: None })
+            .map(Cam::new)
             .collect();
         Cameras(Arc::new(Shared {
             emit,
@@ -212,15 +251,26 @@ impl Cameras {
 
     pub fn add(&self, name: String, url: &str, username: String, password: String) -> Result<CameraInfo, String> {
         let (url, u, p) = split_url(url)?;
-        let config = CameraConfig {
+        self.push(CameraConfig {
             id: uuid::Uuid::new_v4().to_string(),
             name: name.trim().to_string(),
             url,
             username: if username.trim().is_empty() { u } else { username.trim().to_string() },
             password: if password.is_empty() { p } else { password },
-        };
+            usb: None,
+        })
+    }
+
+    /// Add a USB camera plugged into this computer.
+    pub fn add_usb(&self, name: String, source: UsbSource) -> Result<CameraInfo, String> {
+        check_usb(&source)?;
+        let name = if name.trim().is_empty() { source.device_name.clone() } else { name.trim().to_string() };
+        self.push(CameraConfig { id: uuid::Uuid::new_v4().to_string(), name, usb: Some(source), ..Default::default() })
+    }
+
+    fn push(&self, config: CameraConfig) -> Result<CameraInfo, String> {
         let id = config.id.clone();
-        self.0.cams.lock().unwrap().push(Cam { config, status: idle(), pull: None, last_ts: 0, empty_since: None });
+        self.0.cams.lock().unwrap().push(Cam::new(config));
         self.0.save();
         self.0.changed();
         Ok(self.snapshot().into_iter().find(|c| c.id == id).expect("just added"))
@@ -229,10 +279,7 @@ impl Cameras {
     /// Change a camera. `password: None` keeps the saved one.
     pub fn update(&self, id: &str, name: String, url: &str, username: String, password: Option<String>) -> Result<(), String> {
         let (url, u, p) = split_url(url)?;
-        let restart = {
-            let mut cams = self.0.cams.lock().unwrap();
-            let cam = cams.iter_mut().find(|c| c.config.id == id).ok_or("no such camera")?;
-            let mut c = cam.config.clone();
+        self.change(id, |c| {
             c.name = name.trim().to_string();
             c.url = url;
             c.username = if username.trim().is_empty() { u } else { username.trim().to_string() };
@@ -241,8 +288,30 @@ impl Cameras {
             } else if !p.is_empty() {
                 c.password = p;
             }
-            let source_changed = (c.url.as_str(), c.username.as_str(), c.password.as_str())
-                != (cam.config.url.as_str(), cam.config.username.as_str(), cam.config.password.as_str());
+            c.usb = None;
+        })
+    }
+
+    /// Change a camera into (or keep it as) a USB camera on this computer.
+    pub fn update_usb(&self, id: &str, name: String, source: UsbSource) -> Result<(), String> {
+        check_usb(&source)?;
+        self.change(id, |c| {
+            c.name = if name.trim().is_empty() { source.device_name.clone() } else { name.trim().to_string() };
+            c.url.clear();
+            c.username.clear();
+            c.password.clear();
+            c.usb = Some(source);
+        })
+    }
+
+    fn change(&self, id: &str, f: impl FnOnce(&mut CameraConfig)) -> Result<(), String> {
+        let restart = {
+            let mut cams = self.0.cams.lock().unwrap();
+            let cam = cams.iter_mut().find(|c| c.config.id == id).ok_or("no such camera")?;
+            let mut c = cam.config.clone();
+            f(&mut c);
+            let source_changed = (c.url.as_str(), c.username.as_str(), c.password.as_str(), &c.usb)
+                != (cam.config.url.as_str(), cam.config.username.as_str(), cam.config.password.as_str(), &cam.config.usb);
             cam.config = c;
             if source_changed && let Some(stop) = cam.pull.take() {
                 let _ = stop.send(true);
@@ -356,6 +425,7 @@ impl Shared {
                 url: c.config.url.clone(),
                 username: c.config.username.clone(),
                 has_password: !c.config.password.is_empty(),
+                usb: c.config.usb.clone(),
                 status: c.status.clone(),
             })
             .collect()
@@ -399,6 +469,9 @@ impl Shared {
             let Some(c) = cams.iter_mut().find(|c| c.config.id == id) else { return };
             c.status.viewers += 1;
             c.empty_since = None;
+            if let Some(k) = &c.key {
+                k.store(true, Ordering::Relaxed);
+            }
             c.pull.is_none()
         };
         if start {
@@ -736,7 +809,12 @@ async fn pull(shared: Weak<Shared>, id: String, mut stop: watch::Receiver<bool>)
         s.set_status(&id, |st| st.state = "connecting");
         drop(s);
         let result = tokio::select! {
-            r = stream_camera(&shared, &id, &config, base) => r,
+            r = async {
+                match &config.usb {
+                    Some(usb) => stream_usb(&shared, &id, usb, base).await,
+                    None => stream_camera(&shared, &id, &config, base).await,
+                }
+            } => r,
             _ = stop.changed() => return,
         };
         let Some(s) = shared.upgrade() else { return };
@@ -749,7 +827,8 @@ async fn pull(shared: Weak<Shared>, id: String, mut stop: watch::Receiver<bool>)
             Err(e) => {
                 attempt = attempt.saturating_add(1);
                 let wait = backoff(attempt);
-                log::warn!("camera {}: {e}", if config.name.is_empty() { &config.url } else { &config.name });
+                let what = config.usb.as_ref().map_or(config.url.as_str(), |u| u.device_name.as_str());
+                log::warn!("camera {}: {e}", if config.name.is_empty() { what } else { &config.name });
                 s.set_status(&id, |st| {
                     st.state = "waiting";
                     st.detail = e;
@@ -858,6 +937,129 @@ async fn stream_camera(shared: &Weak<Shared>, id: &str, cfg: &CameraConfig, base
     }
 }
 
+fn check_usb(source: &UsbSource) -> Result<(), String> {
+    if !crate::usbcam::SUPPORTED {
+        return Err("USB cameras work on a Mac or Windows computer running the show".into());
+    }
+    if source.device.is_empty() {
+        return Err("choose a USB camera".into());
+    }
+    Ok(())
+}
+
+/// A USB camera, stopped off the async runtime when dropped (stopping one can take a moment).
+struct UsbCapture(Option<crate::usbcam::Capture>);
+
+impl Drop for UsbCapture {
+    fn drop(&mut self) {
+        if let Some(c) = self.0.take() {
+            std::thread::spawn(move || drop(c));
+        }
+    }
+}
+
+/// Clears a camera's key-frame request when its USB capture ends.
+struct ForgetKey<'a>(&'a Weak<Shared>, &'a str);
+
+impl Drop for ForgetKey<'_> {
+    fn drop(&mut self) {
+        if let Some(s) = self.0.upgrade()
+            && let Some(c) = s.cams.lock().unwrap().iter_mut().find(|c| c.config.id == self.1)
+        {
+            c.key = None;
+        }
+    }
+}
+
+/// One run of a USB camera. Ok when it ended because nobody watches any more.
+async fn stream_usb(shared: &Weak<Shared>, id: &str, src: &UsbSource, base: i64) -> Result<(), String> {
+    use crate::usbcam::{self, Encoded};
+
+    let (tx, mut rx) = mpsc::channel::<Result<Encoded, String>>(64);
+    // Set when a picture had to be thrown away: the next must be a key frame.
+    let lost = Arc::new(AtomicBool::new(false));
+    let sink: usbcam::Sink = {
+        let lost = lost.clone();
+        Box::new(move |r| {
+            if tx.try_send(r).is_err() {
+                lost.store(true, Ordering::Relaxed);
+            }
+        })
+    };
+    let (device, settings) = (src.device.clone(), src.settings());
+    let capture =
+        tokio::task::spawn_blocking(move || usbcam::open(&device, settings, sink)).await.map_err(|e| e.to_string())??;
+    let capture = UsbCapture(Some(capture));
+    let cap = capture.0.as_ref().expect("just opened");
+
+    let _forget = ForgetKey(shared, id);
+    let Some(s) = shared.upgrade() else { return Ok(()) };
+    let hub = s.ensure_hub();
+    if let Some(c) = s.cams.lock().unwrap().iter_mut().find(|c| c.config.id == id) {
+        c.key = Some(cap.key_flag());
+    }
+    s.set_status(id, |st| {
+        st.state = "live";
+        st.detail.clear();
+    });
+    drop(s);
+
+    let offset = base + CLOCK / 10;
+    let mut first: Option<i64> = None;
+    let mut size = (0, 0);
+    let mut profile = 0u8;
+    let mut need_key = false;
+    let mut check = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            item = tokio::time::timeout(STALL, rx.recv()) => {
+                let item = item.map_err(|_| "no picture from the camera".to_string())?;
+                let e = item.ok_or("the camera stopped")??;
+                if lost.swap(false, Ordering::Relaxed) {
+                    need_key = true;
+                    cap.key_frame();
+                }
+                if (e.width, e.height) != size {
+                    size = (e.width, e.height);
+                    if let Some(s) = shared.upgrade() {
+                        s.set_status(id, |st| (st.width, st.height) = size);
+                    }
+                }
+                if need_key && !e.key {
+                    continue;
+                }
+                need_key = false;
+                if e.key {
+                    profile = match usbcam::profile(&e.data) {
+                        0 => profile,
+                        p => p,
+                    };
+                }
+                let start = *first.get_or_insert(e.micros);
+                let ts = offset + (e.micros - start).max(0) * CLOCK / 1_000_000;
+                let frame = Frame { data: e.data.into(), ts, key: e.key, profile };
+                if let Some(s) = shared.upgrade()
+                    && let Some(c) = s.cams.lock().unwrap().iter_mut().find(|c| c.config.id == id)
+                {
+                    c.last_ts = ts;
+                }
+                if hub.try_send(HubMsg::Frame(id.to_string(), Arc::new(frame))).is_err() {
+                    need_key = true;
+                    cap.key_frame();
+                }
+            }
+            _ = check.tick() => {
+                let Some(s) = shared.upgrade() else { return Ok(()) };
+                let cams = s.cams.lock().unwrap();
+                let Some(c) = cams.iter().find(|c| c.config.id == id) else { return Ok(()) };
+                if c.status.viewers == 0 && c.empty_since.is_some_and(|t| t.elapsed() >= LINGER) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+}
+
 /// Camera errors in words a stage manager can act on.
 fn friendly(e: &str) -> String {
     let l = e.to_lowercase();
@@ -888,6 +1090,27 @@ mod tests {
         assert_eq!((u.as_str(), user.as_str(), pass.as_str()), ("rtsp://cam.local/stream1", "", ""));
         assert!(split_url("http://cam/x").is_err());
         assert!(split_url("10.0.0.5").is_err());
+    }
+
+    #[test]
+    fn usb_cameras_save_and_load() {
+        let rtsp = CameraConfig { id: "a".into(), url: "rtsp://cam/x".into(), ..Default::default() };
+        assert!(!serde_json::to_string(&rtsp).unwrap().contains("usb"), "RTSP cameras save as before");
+        let usb = CameraConfig {
+            id: "b".into(),
+            name: "Wide".into(),
+            usb: Some(UsbSource { device: "0x1234".into(), device_name: String::new(), width: 1920, height: 1080, fps: 30 }),
+            ..Default::default()
+        };
+        let back: CameraConfig = serde_json::from_str(&serde_json::to_string(&usb).unwrap()).unwrap();
+        assert_eq!(back, usb);
+        let req: crate::Request = serde_json::from_value(json!({
+            "cmd": "add_camera", "name": "",
+            "usb": { "device": "0x1234", "deviceName": "C920", "width": 1280, "height": 720, "fps": 30 }
+        }))
+        .unwrap();
+        assert!(matches!(req, crate::Request::AddCamera { usb: Some(u), .. } if u.device_name == "C920" && u.settings().height == 720));
+        assert_eq!(UsbSource::default().settings().width, 1280, "a size by default");
     }
 
     #[test]

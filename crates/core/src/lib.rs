@@ -33,6 +33,7 @@ pub mod server;
 pub mod show;
 pub mod store;
 pub mod tmix;
+pub mod usbcam;
 pub mod video;
 pub mod web;
 
@@ -123,10 +124,30 @@ pub enum Request {
     ImportNotes { notes: Vec<Note>, scope: String, scope_name: String, replace: bool },
     /// Load a backup of every show's notes, each into its own show.
     RestoreNotes { notes: Vec<Note>, replace: bool },
-    /// Add an RTSP camera. Credentials may be given separately or in the address.
-    AddCamera { name: String, url: String, username: Option<String>, password: Option<String> },
+    /// Add an RTSP camera (credentials may be given separately or in the
+    /// address), or a USB camera on this computer when `usb` is given.
+    AddCamera {
+        name: String,
+        #[serde(default)]
+        url: String,
+        username: Option<String>,
+        password: Option<String>,
+        #[serde(default)]
+        usb: Option<video::UsbSource>,
+    },
     /// Change a camera; `password: None` keeps the saved password.
-    UpdateCamera { id: String, name: String, url: String, username: Option<String>, password: Option<String> },
+    UpdateCamera {
+        id: String,
+        name: String,
+        #[serde(default)]
+        url: String,
+        username: Option<String>,
+        password: Option<String>,
+        #[serde(default)]
+        usb: Option<video::UsbSource>,
+    },
+    /// The USB cameras plugged into this computer: `{ supported, devices: [{ id, name }] }`.
+    ListUsbCameras,
     RemoveCamera { id: String },
     /// Start watching a camera: a WebRTC offer (SDP) in, `{ session, answer }` out.
     WatchCamera { id: String, offer: String },
@@ -457,12 +478,19 @@ impl Core {
                 self.devices.refresh_notes();
                 Ok(json!({ "shows": shows.len(), "summary": total }))
             }
-            Request::AddCamera { name, url, username, password } => self
-                .cameras
-                .add(name, &url, username.unwrap_or_default(), password.unwrap_or_default())
-                .and_then(|c| serde_json::to_value(c).map_err(|e| e.to_string())),
-            Request::UpdateCamera { id, name, url, username, password } => {
-                self.cameras.update(&id, name, &url, username.unwrap_or_default(), password).and_then(ok)
+            Request::AddCamera { name, url, username, password, usb } => match usb {
+                Some(usb) => self.cameras.add_usb(name, usb),
+                None => self.cameras.add(name, &url, username.unwrap_or_default(), password.unwrap_or_default()),
+            }
+            .and_then(|c| serde_json::to_value(c).map_err(|e| e.to_string())),
+            Request::UpdateCamera { id, name, url, username, password, usb } => match usb {
+                Some(usb) => self.cameras.update_usb(&id, name, usb),
+                None => self.cameras.update(&id, name, &url, username.unwrap_or_default(), password),
+            }
+            .and_then(ok),
+            Request::ListUsbCameras => {
+                let devices = tokio::task::spawn_blocking(usbcam::devices).await.map_err(|e| e.to_string())??;
+                Ok(json!({ "supported": usbcam::SUPPORTED, "devices": devices }))
             }
             Request::RemoveCamera { id } => self.cameras.remove(&id).and_then(ok),
             Request::WatchCamera { id, offer } => self.cameras.watch(&id, &offer).await,

@@ -19,7 +19,7 @@ fn qlab(id: &str, host: &str, passcode: &str) -> DeviceConfig {
 }
 
 fn camera(id: &str, password: &str) -> CameraConfig {
-    CameraConfig { id: id.into(), name: "Stage".into(), url: "rtsp://10.0.0.9/stage".into(), username: "op".into(), password: password.into() }
+    CameraConfig { id: id.into(), name: "Stage".into(), url: "rtsp://10.0.0.9/stage".into(), username: "op".into(), usb: None, password: password.into() }
 }
 
 fn sample() -> Content {
@@ -93,7 +93,7 @@ async fn save_change_new_and_open_again() {
     assert!(core.handle(Request::SaveShow, Role::Edit).await.unwrap_err().contains("hasn't been saved"));
 
     core.handle(
-        Request::AddCamera { name: "Stage".into(), url: "rtsp://op:pw@10.0.0.9/stage".into(), username: None, password: None },
+        Request::AddCamera { name: "Stage".into(), url: "rtsp://op:pw@10.0.0.9/stage".into(), username: None, password: None, usb: None },
         Role::Edit,
     )
     .await

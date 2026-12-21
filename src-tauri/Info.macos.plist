@@ -3,9 +3,12 @@
 <!-- Merged into the macOS app's Info.plist by Tauri (bundle.macOS.infoPlist).
      Sparkle auto-update: the feed is the appcast.xml attached to the latest
      GitHub release (written by scripts/build-mac.sh). Updates are signed with
-     the EdDSA key in the login keychain, account "theatershowview". -->
+     the EdDSA key in the login keychain, account "theatershowview".
+     NSCameraUsageDescription: USB cameras used as show cameras. -->
 <plist version="1.0">
 <dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Theater Show View sends the picture from a USB camera on this Mac to the apps watching it.</string>
   <key>SUFeedURL</key>
   <string>https://github.com/ericdano/Theater-Show-View/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key>

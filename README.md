@@ -13,7 +13,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **QLab 4 & 5**: workspaces (with passcodes), cue lists, groups, playhead, running cues with elapsed and remaining time, colors, cue notes.
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
-- **Cameras**: live video from RTSP cameras (H.264), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
+- **Cameras**: live video from RTSP cameras (H.264), or from USB webcams plugged into the server computer (Mac or Windows), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
 - **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
 - **Script**: import the script (PDF or Word) on the computer, mark it with QLab, Eos and TheatreMix cues, and it follows the show as cues fire, or as one app follows it line by line. See [Script](#script).
 - **Menus and text size**: on Mac and Windows, the File menu has New, Open, Save and Save As for shows and Import Script; the View menu goes to the script, Stage view and Stage Crew notes, follows the script, and makes text bigger or smaller (⌘+ and ⌘−, Ctrl on Windows). Text size is also in Settings ▸ On this device, on every app, including the iPad.
@@ -151,6 +151,17 @@ Add an RTSP camera under **Cameras** in the device list (＋, edit passcode): a 
 - **The camera password stays on the server.** Apps see the camera's address without it.
 - There's no sound.
 
+### USB cameras
+
+A webcam plugged into the computer running the show (a Logitech C920, say) can be a show camera too. In the ＋ form choose **USB**, pick the camera, and choose 1080p or 720p.
+
+- **It works when the show runs on a Mac or Windows computer**: the server, or a desktop app on its own or in server mode. The Linux server can't use USB cameras.
+- **The computer encodes the picture to H.264**, with the Mac's VideoToolbox or Windows' own encoder, only while someone watches. About 4 Mbps at 1080p, 2 Mbps at 720p, for each watching app.
+- **The picture starts at once**: the camera makes a key frame whenever someone starts watching.
+- **The Mac asks for camera access the first time** (System Settings ▸ Privacy & Security ▸ Camera). For the server, the question names the app that started it, such as Terminal.
+- **One app at a time can use a webcam.** Close video-call apps using it first.
+- Unplugging the camera shows "That camera isn't plugged in"; plug it into the same port and it carries on.
+
 The app's own server mode (*Act as a Theater Show View server*) relays cameras the same way, and a desktop app on its own can show cameras too.
 
 ## TV screens
@@ -225,6 +236,7 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `crates/core/src/server.rs`, `client.rs` | Sharing with other apps; connecting to a server |
 | `crates/core/src/video.rs` | Cameras: RTSP in, WebRTC out |
 | `crates/core/src/boards.rs`, `web.rs` | TV screens: boards saved by name; the pages the server serves |
+| `crates/core/src/usbcam/` | USB cameras: capture and H.264 encoding (Mac, Windows) |
 | `src/lib/Kiosk.svelte`, `kiosk.ts` | TV screens: a browser connected straight to the server |
 | `scripts/raspberry-pi-tv.sh` | Sets up a Raspberry Pi as a TV screen |
 | `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |

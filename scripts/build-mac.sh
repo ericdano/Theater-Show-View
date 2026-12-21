@@ -83,7 +83,8 @@ ln -s /Applications "$stage/Applications"
 lipo -create -output "$stage/theatershowview-server" \
   target/aarch64-apple-darwin/release/theatershowview-server target/x86_64-apple-darwin/release/theatershowview-server
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-  codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$stage/theatershowview-server"
+  codesign --force --options runtime --timestamp --entitlements src-tauri/Entitlements.macos.plist \
+    --sign "$APPLE_SIGNING_IDENTITY" "$stage/theatershowview-server"
 fi
 mkdir -p "$bundle/dmg"
 dmg="$bundle/dmg/Theater Show View_${version}_universal.dmg"

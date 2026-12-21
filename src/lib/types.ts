@@ -196,7 +196,24 @@ export interface Camera {
   url: string;
   username: string;
   hasPassword: boolean;
+  /** A USB camera on the computer running the show, instead of an RTSP address. */
+  usb?: UsbSource;
   status: CameraStatus;
+}
+
+export interface UsbSource {
+  /** The system's id for the camera. */
+  device: string;
+  deviceName: string;
+  width: number;
+  height: number;
+  fps: number;
+}
+
+export interface UsbCameras {
+  /** False when the computer running the show can't use USB cameras (only Mac and Windows can). */
+  supported: boolean;
+  devices: { id: string; name: string }[];
 }
 
 export type Role = 'view' | 'edit';

@@ -29,6 +29,29 @@ pdf_oxide = { version = "0.3.78", default-features = false, optional = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 quick-xml = { version = "0.42", optional = true }
 
+# USB cameras on the computer running the engine: captured and encoded to H.264
+# by the system (see src/usbcam). Mac: AVFoundation + VideoToolbox.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+objc2-av-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-video-toolbox = "0.3"
+
+# Windows: Media Foundation (capture, MJPEG decoding and the H.264 encoder).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage","Win32_System_Ole",
+    "Win32_System_Variant",
+] }
+
 [features]
 script-import = ["dep:pdf_oxide", "dep:zip", "dep:quick-xml"]
 

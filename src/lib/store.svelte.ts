@@ -6,12 +6,12 @@ import { listen } from '@tauri-apps/api/event';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
-  ShowInfo, Script, CueMark, ScriptLive, ScriptState,
+  ShowInfo, Script, CueMark, ScriptLive, ScriptState, UsbCameras, UsbSource,
 } from './types';
 
 export const app = $state({
   devices: {} as Record<string, Device>,
-  /** RTSP cameras, in the order they were added. */
+  /** RTSP and USB cameras, in the order they were added. */
   cameras: [] as Camera[],
   /** Stage view boards saved on the server for TV screens, by name. */
   boards: [] as ServerBoard[],
@@ -266,12 +266,16 @@ export const importNotesRequest = (notes: Note[], scope: Scope, replace: boolean
 export const activateNote = (scope: string, noteId: string | null) =>
   call('activate_note', { scope, noteId });
 
-export async function addCamera(name: string, url: string, username: string, password: string) {
-  return call<Camera>('add_camera', { name, url, username, password });
+/** An RTSP camera, or a USB camera on the computer running the show when `usb` is given. */
+export async function addCamera(name: string, url: string, username: string, password: string, usb: UsbSource | null = null) {
+  return call<Camera>('add_camera', { name, url, username, password, usb });
 }
 /** `password` null keeps the saved one. */
-export const updateCamera = (id: string, name: string, url: string, username: string, password: string | null) =>
-  call('update_camera', { id, name, url, username, password });
+export const updateCamera = (id: string, name: string, url: string, username: string, password: string | null, usb: UsbSource | null = null) =>
+  call('update_camera', { id, name, url, username, password, usb });
+
+/** The USB cameras plugged into the computer running the show. */
+export const listUsbCameras = () => call<UsbCameras>('list_usb_cameras');
 
 export async function confirmRemoveCamera(c: Camera) {
   if (await confirmAction(`Remove the camera ${cameraName(c)}? Anyone watching it loses the picture.`, 'Remove')) {
@@ -279,7 +283,7 @@ export async function confirmRemoveCamera(c: Camera) {
   }
 }
 
-export const cameraName = (c: Camera) => c.name || c.url.replace(/^rtsp:\/\//, '');
+export const cameraName = (c: Camera) => c.name || c.usb?.deviceName || c.url.replace(/^rtsp:\/\//, '');
 
 /** Ask the server (or this app) to send a camera's video: WebRTC offer in, answer out. Throws on failure. */
 export const watchCamera = (id: string, offer: string) =>
