@@ -13,6 +13,8 @@
   import Splitter from '$lib/Splitter.svelte';
   import UpdateBanner from '$lib/UpdateBanner.svelte';
   import Kiosk from '$lib/Kiosk.svelte';
+  import ScriptView from '$lib/ScriptView.svelte';
+  import ScriptReview from '$lib/ScriptReview.svelte';
   import { listenForUpdates } from '$lib/updates.svelte';
   import { DEFAULT_LAYOUT, DEFAULT_WIDE_FRACTION, layout, saveLayout } from '$lib/layout.svelte';
 
@@ -59,14 +61,14 @@
   // Phone: picking a device from the open list closes it.
   let lastSelected: string | null = null;
   $effect(() => {
-    const id = app.selectedId;
+    const id = app.scriptOpen ? '\u0000script' : app.selectedId;
     if (narrow && id !== lastSelected && lastSelected !== null) layout.sidebarCollapsed = true;
     lastSelected = id;
   });
   const dock = $derived(narrow ? 'bottom' : layout.notesDock);
   const side = $derived(dock === 'left' || dock === 'right');
   const notesFirst = $derived(dock === 'left' || dock === 'top');
-  const showNotes = $derived(!!device && layout.notesVisible);
+  const showNotes = $derived(!!device && !app.scriptOpen && layout.notesVisible);
 </script>
 
 {#snippet notes()}
@@ -114,6 +116,8 @@
     <section class="center">
       {#if app.status?.settings.mode === 'client' && (!app.status.settings.serverAddress || (!device && app.status.remote?.state !== 'live'))}
         <ConnectPanel />
+      {:else if app.scriptOpen}
+        <ScriptView />
       {:else if device}
         <DeviceView {device} />
       {:else}
@@ -140,6 +144,9 @@
 {/if}
 {#if app.csvImportOpen && !app.status?.clientOnly}
   <CsvImport />
+{/if}
+{#if app.scriptReview}
+  <ScriptReview />
 {/if}
 {#if app.editing}
   {#key app.editing}<NoteEditor note={app.editing} />{/key}

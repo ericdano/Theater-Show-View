@@ -148,6 +148,8 @@ fn side_by_side_sections_keep_their_singers() {
             (Some("Basil"), None),
         ]
     );
+    let columns: Vec<u8> = s.blocks[1..].iter().map(|b| b.column).collect();
+    assert_eq!(columns, vec![0, 1, 0, 1, 0]);
 }
 
 #[test]

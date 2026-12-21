@@ -262,3 +262,61 @@ export interface ShowInfo {
   /** Passwords go into the file when it's saved. */
   passwords: boolean;
 }
+
+/** Scripts (see crates/core/src/script). */
+export type BlockKind = 'title' | 'act' | 'scene' | 'song' | 'underscore' | 'transition' | 'direction' | 'dialogue' | 'lyric';
+
+export interface ScriptBlock {
+  /** Stable: cue marks point at it. */
+  id: number;
+  kind: BlockKind;
+  speaker?: string;
+  /** Lyric lines are separated by newlines. */
+  text: string;
+  /** Page in the source PDF (absent for Word files). */
+  page?: number;
+  /** Blocks with the same number were printed side by side. */
+  parallel?: number;
+  /** In a side-by-side group: 1 for the right-hand column (absent for the left). */
+  column?: number;
+  /** Song number. */
+  number?: number;
+}
+
+export interface Script {
+  title: string;
+  source: string;
+  blocks: ScriptBlock[];
+}
+
+/** A device cue placed in the script. */
+export interface CueMark {
+  id: string;
+  blockId: number;
+  /** Character offset in the block's text where the cue is called. */
+  at: number;
+  scope: string;
+  scopeName: string;
+  cueId: string;
+  cueNumber: string;
+  cueName: string;
+  deviceKind: DeviceKind | '';
+  /** What the book calls it: LX, SQ, Fly… */
+  label: string;
+  updatedAt?: number;
+}
+
+export interface ScriptLive {
+  /** The mark whose cue fired last. */
+  current: string | null;
+  firedAt: number;
+  /** Each show's cue on standby: scope → cue id. */
+  standby: Record<string, string>;
+}
+
+export interface ScriptState {
+  script: Script | null;
+  marks: CueMark[];
+  live: ScriptLive;
+}
+

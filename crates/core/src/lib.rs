@@ -16,7 +16,7 @@
 //! State leaves the engine only through [`Emit`] as named JSON events:
 //! `device-status`, `device-structure`, `device-live`, `device-name`,
 //! `device-removed`, `discovery`, `notes-changed`, `notes-active`, `cameras`,
-//! `boards`, `show`.
+//! `boards`, `show`, `script`, `script-marks`, `script-live`.
 
 pub mod boards;
 pub mod client;
@@ -134,6 +134,14 @@ pub enum Request {
     /// Save a Stage view board for TV screens, replacing one of the same name.
     SaveBoard { name: String, layout: Value },
     RemoveBoard { name: String },
+    /// Use a newly imported script; cue marks move to the same lines in it.
+    ImportScript { script: script::Script },
+    /// Save corrections to the script (same block ids); marks stay put.
+    UpdateScript { script: script::Script },
+    ClearScript,
+    /// Add a cue mark (empty id) or change one.
+    SaveCueMark { mark: script::store::CueMark },
+    DeleteCueMark { id: String },
     /// Save the open show to its file, on the computer running the engine.
     /// Choosing a file, opening and starting shows happen only on that computer.
     SaveShow,
@@ -160,6 +168,8 @@ pub struct Core {
     pub discovery: Arc<Discovery>,
     pub cameras: video::Cameras,
     pub boards: boards::Boards,
+    /// The show's script and its cue marks.
+    pub script: Arc<script::store::ScriptStore>,
     pub emit: Arc<Fanout>,
     data_dir: Option<PathBuf>,
     /// The open show, and what apps were last told about it.
@@ -175,7 +185,7 @@ struct ShowWatch(OnceLock<Weak<Core>>);
 
 impl Emit for ShowWatch {
     fn emit(&self, event: &str, _: Value) {
-        if matches!(event, "notes-changed" | "cameras" | "boards" | "device-removed")
+        if matches!(event, "notes-changed" | "cameras" | "boards" | "device-removed" | "script" | "script-marks")
             && let Some(core) = self.0.get().and_then(Weak::upgrade)
             && let Some(rt) = tokio::runtime::Handle::try_current().ok().or_else(|| RUNTIME.get().cloned())
         {
@@ -200,6 +210,8 @@ impl Core {
         }
         let notes = Notes::new(cfg.data_dir.as_ref().map(|d| d.join("notes.json")));
         let devices = DeviceManager::new(emit.clone(), notes.clone(), cfg.data_dir.as_ref().map(|d| d.join("devices.json")));
+        let script = script::store::ScriptStore::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("script.json")));
+        devices.add_listener(script.clone());
         devices.load();
         let discovery = Discovery::new(emit.clone(), cfg.networks, cfg.discovery);
         let cameras = video::Cameras::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("cameras.json")));
@@ -213,6 +225,7 @@ impl Core {
             discovery,
             cameras,
             boards,
+            script,
             emit: fanout,
             data_dir: cfg.data_dir,
             show: Mutex::new(show),
@@ -229,7 +242,10 @@ impl Core {
 
     /// What the open show is made of now, passwords included.
     pub fn content(&self) -> show::Content {
+        let script = self.script.saved();
         show::Content {
+            script: script.script,
+            marks: script.marks,
             devices: self.devices.configs(),
             cameras: self.cameras.configs(),
             boards: self.boards.snapshot(),
@@ -326,6 +342,7 @@ impl Core {
             "cameras": self.cameras.snapshot(),
             "boards": self.boards.snapshot(),
             "show": self.show_info(),
+            "script": self.script.state(),
         })
     }
 
@@ -416,6 +433,16 @@ impl Core {
                 self.boards.save(&name, layout).and_then(|b| serde_json::to_value(b).map_err(|e| e.to_string()))
             }
             Request::RemoveBoard { name } => self.boards.remove(&name).and_then(ok),
+            Request::ImportScript { script } => {
+                self.script.import(script).and_then(|p| serde_json::to_value(p).map_err(|e| e.to_string()))
+            }
+            Request::UpdateScript { script } => self.script.update(script).and_then(ok),
+            Request::ClearScript => {
+                self.script.clear();
+                Ok(Value::Null)
+            }
+            Request::SaveCueMark { mark } => self.script.save_mark(mark).and_then(|m| serde_json::to_value(m).map_err(|e| e.to_string())),
+            Request::DeleteCueMark { id } => self.script.delete_mark(&id).and_then(ok),
             Request::SaveShow => self.save_show(None, None).and_then(|i| serde_json::to_value(i).map_err(|e| e.to_string())),
         }
     }

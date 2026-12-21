@@ -91,11 +91,16 @@
     <span class="dot live srv"
       title="Sharing at {(app.status.addresses ?? []).filter((a) => !app.status?.settings.share.listen || a.address === app.status.settings.share.listen).map((a) => a.address + (port !== 47100 ? `:${port}` : '')).join(', ') || 'this computer'}"></span>
   {/if}
+  {#if !app.status?.demo}
+    <button class="rail-dev" class:on={app.scriptOpen} title="Script" onclick={() => (app.scriptOpen = true)}>
+      <span class="sicon" aria-hidden="true">¶</span><span class="abbr">Script</span>
+    </button>
+  {/if}
   <div class="rail-list">
  {#each grouped as [g, ds], gi (g)}
     {#if hasGroups && gi > 0}<hr title={g || 'Ungrouped'} />{/if}
     {#each ds as d (d.config.id)}
-      <button class="rail-dev" class:on={app.selectedId === d.config.id} title="{displayName(d)} · {statusText(d.status)}" onclick={() => select(d.config.id)}>
+      <button class="rail-dev" class:on={app.selectedId === d.config.id && !app.scriptOpen} title="{displayName(d)} · {statusText(d.status)}" onclick={() => select(d.config.id)}>
         <span class="dot {d.status.state}"></span>
         <span class="abbr">{displayName(d).slice(0, 2)}</span>
       </button>
@@ -183,6 +188,16 @@
     </form>
   {/if}
 
+  {#if !app.status?.demo}
+    <button class="device scriptrow" class:on={app.scriptOpen} onclick={() => (app.scriptOpen = true)} title="The show's script, with its cues">
+      <span class="sicon" aria-hidden="true">¶</span>
+      <span class="text">
+        <span class="name">Script</span>
+        <span class="sub">{app.script ? `${app.script.title || 'Untitled'}${app.marks.length ? ` · ${app.marks.length} cue${app.marks.length === 1 ? '' : 's'}` : ''}` : 'None yet'}</span>
+      </span>
+    </button>
+  {/if}
+
   <datalist id="device-groups">
     {#each deviceGroups() as g (g)}<option value={g}></option>{/each}
   </datalist>
@@ -203,7 +218,7 @@
         {#each ds as d (d.config.id)}
           {@const hint = d.status.state !== 'live' ? networkHint(d.status.detail) : ''}
           <li class="dev-row">
-            <button class="device" class:on={app.selectedId === d.config.id} onclick={() => select(d.config.id)}>
+            <button class="device" class:on={app.selectedId === d.config.id && !app.scriptOpen} onclick={() => select(d.config.id)}>
               <span class="dot {d.status.state}"></span>
               <span class="text">
                 <span class="name">{displayName(d)}</span>
@@ -284,6 +299,8 @@
   .menu button:hover { background: #2e3440; }
   .menu kbd { font-family: inherit; color: var(--dim); font-size: 12px; }
   .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+  .device.scriptrow { width: calc(100% - 12px); margin: 0 6px 4px; align-items: center; }
+  .sicon { width: 10px; text-align: center; font-weight: 700; color: #c9b6ff; }
   .scan { margin: 0 12px 6px; width: calc(100% - 24px); }
   nav { background: var(--bg2); overflow-y: auto; padding-bottom: 20px; min-width: 0; }
   .rail { width: 46px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; }

@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
-  ShowInfo,
+  ShowInfo, Script, CueMark, ScriptLive, ScriptState,
 } from './types';
 
 export const app = $state({
@@ -15,6 +15,14 @@ export const app = $state({
   cameras: [] as Camera[],
   /** Stage view boards saved on the server for TV screens, by name. */
   boards: [] as ServerBoard[],
+  /** The show's script (null: none imported yet) and its cue marks. */
+  script: null as Script | null,
+  marks: [] as CueMark[],
+  scriptLive: { current: null, firedAt: 0, standby: {} } as ScriptLive,
+  /** The script is shown in the main area instead of a device. */
+  scriptOpen: false,
+  /** The import review (or corrections) screen, when open. */
+  scriptReview: null as { script: Script; mode: 'import' | 'edit' } | null,
   /** The open show; null when not connected, or from a server older than show files. */
   show: null as ShowInfo | null,
   /**
@@ -59,12 +67,17 @@ export interface EngineState {
   boards?: ServerBoard[];
   /** Absent from servers older than show files. */
   show?: ShowInfo;
+  /** Absent from servers older than scripts. */
+  script?: ScriptState;
 }
 
 export function applyState(s: EngineState) {
   app.cameras = s.cameras ?? [];
   app.boards = s.boards ?? [];
   app.show = s.show ?? null;
+  app.script = s.script?.script ?? null;
+  app.marks = s.script?.marks ?? [];
+  app.scriptLive = s.script?.live ?? { current: null, firedAt: 0, standby: {} };
   const devices: Record<string, Device> = {};
   for (const d of s.devices) devices[d.config.id] = d;
   app.devices = devices;
@@ -115,6 +128,16 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
   show: (p: ShowInfo) => {
     app.show = p;
   },
+  script: (p: { script: Script | null; marks: CueMark[] }) => {
+    app.script = p.script;
+    app.marks = p.marks;
+  },
+  'script-marks': (p: { marks: CueMark[] }) => {
+    app.marks = p.marks;
+  },
+  'script-live': (p: { live: ScriptLive }) => {
+    app.scriptLive = p.live;
+  },
   // Full state after switching mode or (re)connecting to a server.
   resync: (p: EngineState) => applyState(p),
 };
@@ -163,6 +186,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
 
 export function select(id: string) {
   app.selectedId = id;
+  app.scriptOpen = false;
   localStorage.setItem('selected', id);
 }
 
@@ -590,3 +614,64 @@ export async function newShow() {
     app.error = String(e);
   }
 }
+
+// Scripts. Importing and correcting the text happen on a Mac or Windows
+// computer; anyone with edit access (an iPad with the edit passcode too) can
+// place and move cue marks.
+
+const SCRIPT_FILTER = [{ name: 'Script (PDF or Word)', extensions: ['pdf', 'docx'] }];
+
+/** This app can import a script and correct its text. */
+export const canImportScript = () => canEdit() && !app.status?.clientOnly && !app.status?.demo && (app.status?.settings.mode !== 'client' || app.status?.remote?.state === 'live');
+
+/** Pick a PDF or Word file, read it, and open the review screen. */
+export async function chooseScriptFile() {
+  const path = await open({ title: 'Import a script', filters: SCRIPT_FILTER, multiple: false, directory: false });
+  if (!path || Array.isArray(path)) return;
+  try {
+    app.error = '';
+    const r = await invoke<{ script: Script }>('script_read', { path });
+    app.scriptReview = { script: r.script, mode: 'import' };
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+/** Open the corrections screen with the current script. */
+export function editScript() {
+  if (app.script) app.scriptReview = { script: $state.snapshot(app.script) as Script, mode: 'edit' };
+}
+
+/** Send the reviewed script to the engine. True when done. */
+export async function finishScriptReview(script: Script): Promise<boolean> {
+  const mode = app.scriptReview?.mode;
+  if (mode === 'edit') {
+    const ok = (await call('update_script', { script })) !== undefined;
+    if (ok) app.scriptReview = null;
+    return ok;
+  }
+  const hadMarks = app.marks.length;
+  const r = await call<{ kept: number; dropped: string[] }>('import_script', { script });
+  if (!r) return false;
+  app.scriptReview = null;
+  app.scriptOpen = true;
+  if (hadMarks) {
+    const lines = [`${r.kept} of ${hadMarks} cue mark${hadMarks === 1 ? '' : 's'} found their lines in the new script.`];
+    if (r.dropped.length) lines.push(`Not placed (their lines aren't in this script): cues ${r.dropped.join(', ')}.`);
+    await message(lines.join('\n\n'), { title: 'Import a script' });
+  }
+  return true;
+}
+
+export async function removeScript() {
+  const n = app.marks.length;
+  if (await confirmAction(`Remove the script${n ? ` and its ${n} cue mark${n === 1 ? '' : 's'}` : ''}?`, 'Remove')) await call('clear_script');
+}
+
+export const saveCueMark = (mark: CueMark) => call<CueMark>('save_cue_mark', { mark });
+export const deleteCueMark = (id: string) => call('delete_cue_mark', { id });
+
+/** How the book usually calls a device's cues. */
+export const DEFAULT_CUE_LABEL: Record<string, string> = { eos: 'LX', qlab: 'SQ', theatremix: 'MX' };
+export const markText = (m: CueMark) => `${m.label || DEFAULT_CUE_LABEL[m.deviceKind] || 'Q'} ${m.cueNumber}`.trim();
+

@@ -151,3 +151,23 @@ async fn autosave_keeps_the_file_current() {
     core.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn show_files_carry_the_script_and_its_marks() {
+    use crate::script::store::CueMark;
+    use crate::script::{Block, BlockKind, Script};
+    let dir = temp("script");
+    let mut c = Content::default();
+    let block = Block { id: 1, kind: BlockKind::Dialogue, speaker: Some("Otto".into()), text: "Sorry.".into(), page: 0, parallel: None, column: 0, number: None };
+    c.script = Some(Script { title: "Midnight".into(), source: "x.pdf".into(), blocks: vec![block] });
+    c.marks = vec![CueMark { id: "m".into(), block_id: 1, scope: "W".into(), cue_id: "c1".into(), ..CueMark::default() }];
+    let file = dir.join("S.theatershow");
+    write(&file, c.clone(), false).unwrap();
+    let data = dir.join("data");
+    open(&data, &file).unwrap();
+    let back = Content::load(&data);
+    assert_eq!(back.script, c.script);
+    assert_eq!(back.marks, c.marks);
+    assert_eq!(back.fingerprint(), c.fingerprint());
+    let _ = std::fs::remove_dir_all(dir);
+}

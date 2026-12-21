@@ -459,6 +459,27 @@ async fn import_all_notes(state: tauri::State<'_, AppState>, path: String, repla
     call(state, Request::RestoreNotes { notes: file.notes, replace }).await
 }
 
+/// Read a script from a PDF or Word file, for the import review. Nothing is
+/// stored until the reviewed script is sent with `import_script`.
+#[tauri::command]
+async fn script_read(path: String) -> Result<Value, String> {
+    #[cfg(desktop)]
+    {
+        let bytes = std::fs::read(&path).map_err(|e| format!("could not open {path}: {e}"))?;
+        let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let script = tauri::async_runtime::spawn_blocking(move || cueview_core::script::import(&name, bytes))
+            .await
+            .map_err(|e| e.to_string())??;
+        let characters = script.characters();
+        Ok(json!({ "script": script, "characters": characters }))
+    }
+    #[cfg(mobile)]
+    {
+        let _ = path;
+        Err("scripts are imported on a Mac or Windows computer".into())
+    }
+}
+
 /// Stop the local engine, change its data folder with `f`, and start it again.
 /// Shows are opened and started only on the computer that runs them.
 async fn with_engine_stopped<T>(state: &AppState, f: impl FnOnce(&std::path::Path) -> Result<T, String>) -> Result<T, String> {
@@ -565,6 +586,7 @@ pub fn run() {
             import_notes,
             export_all_notes,
             import_all_notes,
+            script_read,
             show_open,
             show_new,
             show_save_as,

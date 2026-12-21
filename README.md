@@ -15,7 +15,8 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Cameras**: live video from RTSP cameras (H.264), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
 - **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
-- **Show files**: everything for one show (devices, cameras, TV screen boards and Stage Crew notes) in one `.theatershow` file to keep, back up, or open on another computer. See [Show files](#show-files).
+- **Script**: import the script (PDF or Word) on the computer, mark it with QLab, Eos and TheatreMix cues, and it follows the show as cues fire. See [Script](#script).
+- **Show files**: everything for one show (devices, cameras, TV screen boards, Stage Crew notes, and the script with its cues) in one `.theatershow` file to keep, back up, or open on another computer. See [Show files](#show-files).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
@@ -25,6 +26,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
   - **Now & next** (one per device): what's running with time left, the cue on standby and the cues after it. Cues only.
   - **Cue list** (one per device): read-only, following the cue on standby.
   - **Camera**: live video from one camera. The picture keeps its shape, fitted inside the panel; *Fit* (in Arrange) sizes the panel to the picture.
+  - **Script**: the show's script, kept at the last cue that fired (offered once there is a script).
   - **Stage Crew notes**: the notes of every device together. *Now & next* shows a card per device with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later).
 
   On a phone, panels stack full width in one scrolling column (Arrange moves them with ↑ ↓), and the device list opens over the page from the » button on the slim strip at the left.
@@ -73,7 +75,7 @@ Traffic is not encrypted, so use it on show networks you control.
 
 ## Show files
 
-A show file (`.theatershow`) holds everything for one show: the devices (with their groups and settings), the cameras, the TV screen boards and every Stage Crew note.
+A show file (`.theatershow`) holds everything for one show: the devices (with their groups and settings), the cameras, the TV screen boards, every Stage Crew note, and the script with its cues.
 
 - **On a Mac or Windows computer running the show**, use the **Show** box at the top of the device list: **New Show…**, **Open Show…** (⌘O), **Save Show** (⌘S) and **Save Show As…** (⇧⌘S). On Windows, use Ctrl. A dot after the show's name means there are changes not saved to the file yet.
 - **Nothing is lost if you forget to save.** Every change is also kept on the computer as it happens, and the app opens where it left off. The show file is the copy you keep.
@@ -81,6 +83,18 @@ A show file (`.theatershow`) holds everything for one show: the devices (with th
 - **New Show** can keep the devices and cameras you have, for the next show in the same theater, or start empty.
 - **Apps connected with the edit passcode**, such as the stage manager's iPad, can press **Save** to save the show to the server's file. Opening and starting shows happens on the server computer. Apps connected while a show is opened reconnect by themselves.
 - **Headless server**: `--show /srv/shows/Chicago.theatershow` runs that show. The server opens it at every start and saves it after every change, so the file is always current. If the file doesn't exist yet, it's created without passwords, which stay in the server's data folder. A file saved with passwords keeps them.
+
+## Script
+
+Import the show's script and mark it with cues, and the script follows the show: when a marked cue fires, its place in the script is highlighted and scrolled into view, on every connected app and in the Stage view **Script** panel.
+
+- **Import** (Mac or Windows computer running the show): **Script** in the device list, then **Import a script…**. PDF and Word (.docx) files work; a scanned PDF (pictures of pages) doesn't. The script is read into lines (scene and song headings, speeches with their speaker, lyrics, stage directions), not shown as pages.
+- **Check the script** opens before anything is saved. Fix the title, rename speakers (giving one the name of another merges them), change a line's type, speaker or text, or delete a line. Missing or repeated song numbers are flagged. **Edit script…** reopens it later.
+- **Import again…** brings in a corrected script. Cues move to the same lines in the new one; any whose line is gone are listed.
+- **Mark cues** (the computer, or an app with the edit passcode, such as the stage manager's iPad): click a word to place a cue before it. Pick the device and the cue: QLab and Eos cues come from their cue lists. TheatreMix doesn't share its cue list, so type the cue number; cues it has fired are suggested. **Called as** sets the label shown, such as LX, SQ or MX. Click a cue to change, move or remove it.
+- **Follow the show**, **Find** and a speaker filter (fades everyone else's lines) are on the bar above the script. The cue on standby in QLab or Eos is tinted.
+
+How to get a script ready, and what reads well: [docs/preparing-scripts.md](docs/preparing-scripts.md). An example: [docs/examples/](docs/examples/).
 
 ## Stage Crew notes
 

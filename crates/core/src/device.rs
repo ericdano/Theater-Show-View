@@ -143,6 +143,11 @@ pub enum CueEvent {
     Progress { scope: String, cue_id: String, before: Option<f64>, after: f64 },
 }
 
+/// Something besides the notes that follows cues as they fire (the script).
+pub trait CueListener: Send + Sync + 'static {
+    fn on_cue_events(&self, events: &[CueEvent]);
+}
+
 /// Where a cue sits in an ordered cue list, used to work out which note is in effect.
 pub trait CueIndex {
     /// Whether this device holds the show `scope` (a QLab workspace, the Eos or
@@ -315,6 +320,7 @@ struct Runner {
     emit: Arc<dyn Emit>,
     shared: Shared,
     notes: Arc<Notes>,
+    listeners: Vec<Arc<dyn CueListener>>,
     last_structure: Instant,
     /// The current session reached "live" (TCP connected, or UDP answered).
     reached_live: bool,
@@ -544,6 +550,9 @@ impl Runner {
         if !io.cue_events.is_empty() {
             let events: Vec<CueEvent> = std::mem::take(&mut io.cue_events);
             self.notes.on_cue_events(&events, &*self.proto, &self.emit);
+            for l in &self.listeners {
+                l.on_cue_events(&events);
+            }
         }
         io.live_dirty = false;
     }
@@ -568,11 +577,17 @@ pub struct DeviceManager {
     emit: Arc<dyn Emit>,
     notes: Arc<Notes>,
     store: Option<std::path::PathBuf>,
+    listeners: Mutex<Vec<Arc<dyn CueListener>>>,
 }
 
 impl DeviceManager {
     pub fn new(emit: Arc<dyn Emit>, notes: Arc<Notes>, store: Option<std::path::PathBuf>) -> Self {
-        Self { senders: Mutex::default(), shared: Arc::default(), emit, notes, store }
+        Self { senders: Mutex::default(), shared: Arc::default(), emit, notes, store, listeners: Mutex::default() }
+    }
+
+    /// Also send cue events to `l` (for devices started from now on).
+    pub fn add_listener(&self, l: Arc<dyn CueListener>) {
+        self.listeners.lock().unwrap().push(l);
     }
 
     /// Load saved devices and start them.
@@ -613,6 +628,7 @@ impl DeviceManager {
             emit: self.emit.clone(),
             shared: self.shared.clone(),
             notes: self.notes.clone(),
+            listeners: self.listeners.lock().unwrap().clone(),
             last_structure: Instant::now() - STRUCTURE_INTERVAL,
             reached_live: false,
         };

@@ -10,6 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod store;
+
 #[cfg(feature = "script-import")]
 mod docx;
 #[cfg(feature = "script-import")]
@@ -42,12 +44,19 @@ pub struct Block {
     /// Blocks with the same number were printed side by side (sung or spoken at once).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parallel: Option<u32>,
+    /// In a side-by-side group: 0 for the left column, 1 for the right.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub column: u8,
     /// Song number ("Song #12").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<u32>,
 }
 
 fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_zero_u8(n: &u8) -> bool {
     *n == 0
 }
 
@@ -305,6 +314,7 @@ struct Parser {
     speaker: Option<String>,
     started: bool,
     parallel: Option<u32>,
+    column: u8,
     groups: u32,
     /// A bold line without a colon: maybe the first half of a wrapped speaker label.
     pending: Option<Line>,
@@ -328,6 +338,7 @@ impl Parser {
             && kind != BlockKind::Title
             && b.speaker == speaker
             && b.parallel == self.parallel
+            && b.column == self.column
             && number.is_none()
         {
             b.text.push(if matches!(kind, BlockKind::Lyric | BlockKind::Title) { '\n' } else { ' ' });
@@ -335,7 +346,7 @@ impl Parser {
             return;
         }
         let id = self.blocks.len() as u32 + 1;
-        self.blocks.push(Block { id, kind, speaker, text, page, parallel: self.parallel, number });
+        self.blocks.push(Block { id, kind, speaker, text, page, parallel: self.parallel, column: self.column, number });
     }
 
     fn line(&mut self, l: &Line) {
@@ -461,7 +472,7 @@ fn tidy_keep_lines(s: &str) -> String {
 }
 
 pub(crate) fn parse(items: Vec<Item>) -> Script {
-    let mut p = Parser { blocks: vec![], speaker: None, started: false, parallel: None, groups: 0, pending: None };
+    let mut p = Parser { blocks: vec![], speaker: None, started: false, parallel: None, column: 0, groups: 0, pending: None };
     // Speakers at the end of the last side-by-side section, for one that carries on.
     let mut last_columns: Option<(u32, Option<String>, Option<String>)> = None;
     for item in items {
@@ -480,8 +491,9 @@ pub(crate) fn parse(items: Vec<Item>) -> Script {
                     }
                 };
                 let mut ended = vec![];
-                for (col, who) in [left, right].into_iter().zip(start) {
+                for (side, (col, who)) in [left, right].into_iter().zip(start).enumerate() {
                     p.parallel = Some(group);
+                    p.column = side as u8;
                     p.speaker = who;
                     for (n, l) in col.iter().enumerate() {
                         // A bold line heading a column names its singers, colon or not.
@@ -495,6 +507,7 @@ pub(crate) fn parse(items: Vec<Item>) -> Script {
                     ended.push(p.speaker.clone());
                 }
                 p.parallel = None;
+                p.column = 0;
                 // Text after the section usually continues the right-hand speaker.
                 last_columns = Some((group, ended[0].clone(), ended[1].clone()));
             }

@@ -1,6 +1,6 @@
 //! Show files: everything a show needs on one computer, in one file to keep,
 //! copy and open again. A show file (`*.theatershow`, JSON) holds the devices,
-//! cameras, Stage view boards and Stage Crew notes.
+//! cameras, Stage view boards, Stage Crew notes, and the script with its cue marks.
 //!
 //! The engine keeps working from its data folder, saving every change there as
 //! it happens, so nothing is lost if the computer stops. A show file is the
@@ -22,6 +22,8 @@ use serde_json::Value;
 use crate::boards::Board;
 use crate::device::DeviceConfig;
 use crate::notes::Note;
+use crate::script::Script;
+use crate::script::store::{CueMark, Saved as SavedScript};
 use crate::store::{load_json, save_json};
 use crate::video::CameraConfig;
 
@@ -38,6 +40,8 @@ pub struct Content {
     pub cameras: Vec<CameraConfig>,
     pub boards: Vec<Board>,
     pub notes: Vec<Note>,
+    pub script: Option<Script>,
+    pub marks: Vec<CueMark>,
 }
 
 /// A show file on disk.
@@ -150,7 +154,10 @@ impl Content {
 
     /// Read the content from a data folder.
     pub fn load(dir: &Path) -> Content {
+        let script: SavedScript = load_json(&dir.join("script.json")).unwrap_or_default();
         Content {
+            script: script.script,
+            marks: script.marks,
             devices: load_json(&dir.join("devices.json")).unwrap_or_default(),
             cameras: load_json(&dir.join("cameras.json")).unwrap_or_default(),
             boards: load_json(&dir.join("boards.json")).unwrap_or_default(),
@@ -165,6 +172,7 @@ impl Content {
         save_json(&dir.join("cameras.json"), &self.cameras).map_err(err)?;
         save_json(&dir.join("boards.json"), &self.boards).map_err(err)?;
         save_json(&dir.join("notes.json"), &self.notes).map_err(err)?;
+        save_json(&dir.join("script.json"), &SavedScript { script: self.script.clone(), marks: self.marks.clone() }).map_err(err)?;
         Ok(())
     }
 }

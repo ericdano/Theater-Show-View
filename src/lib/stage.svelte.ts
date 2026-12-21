@@ -7,9 +7,9 @@ import type { Device } from './types';
 import { look, parseLook, type Look } from './stageLook.svelte';
 
 /** 'notes' (one device's notes) is no longer offered; saved ones become 'crewnotes'. */
-export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes' | 'camera';
+export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes' | 'camera' | 'script';
 
-export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDevices?: boolean; camera?: boolean }[] = [
+export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDevices?: boolean; camera?: boolean; script?: boolean }[] = [
   { kind: 'crew', label: 'Now & next', hint: 'What is running with time left, the cue on standby and the cues after it' },
   { kind: 'cues', label: 'Cue list', hint: 'The cue list, following the cue on standby' },
   {
@@ -19,12 +19,15 @@ export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDev
     allDevices: true,
   },
   { kind: 'camera', label: 'Camera', hint: 'Live video from a camera', camera: true },
+  { kind: 'script', label: 'Script', hint: 'The script, following the show', script: true },
 ];
 
 /** Panel kinds that aren't tied to one device. */
 export const coversDevices = (k: PanelKind) => PANEL_KINDS.some((o) => o.kind === k && o.allDevices);
 /** Camera panels show a camera instead of a device. */
 export const isCamera = (k: PanelKind) => k === 'camera';
+/** Script panels show the show's script, scrolled to the last cue that fired. */
+export const isScript = (k: PanelKind) => k === 'script';
 
 export interface Panel {
   id: string;

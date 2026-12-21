@@ -11,7 +11,7 @@
 <script lang="ts">
   import { app, cameraName, canEdit, confirmAction, currentScope, displayName, removeServerBoard, saveServerBoard } from './store.svelte';
   import {
-    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
+    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, isScript, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
     parseBoardLayout, raise, removePanel, resetBoard, saveBoard, useBoardLayout, type Panel, type PanelKind,
   } from './stage.svelte';
   import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, useLook, usePreset } from './stageLook.svelte';
@@ -20,6 +20,7 @@
   import StageCues from './StageCues.svelte';
   import StageCrewNotes from './StageCrewNotes.svelte';
   import CameraView from './CameraView.svelte';
+  import ScriptText from './ScriptText.svelte';
 
   /** A TV screen: the board only, no controls, nothing saved on this device. */
   let { kiosk = false }: { kiosk?: boolean } = $props();
@@ -233,10 +234,11 @@
     p.kind = k;
     if (isCamera(k)) {
       if (!app.cameras.some((c) => c.id === p.cameraId)) p.cameraId = app.cameras[0]?.id;
-    } else if (!coversDevices(k) && !app.devices[p.deviceId]) p.deviceId = devices[0]?.config.id ?? '';
+    } else if (!coversDevices(k) && !isScript(k) && !app.devices[p.deviceId]) p.deviceId = devices[0]?.config.id ?? '';
   }
-  /** Panel kinds offered for a panel: Camera only when there are cameras. */
-  const kindsFor = (p: Panel) => PANEL_KINDS.filter((k) => !k.camera || app.cameras.length || isCamera(p.kind));
+  /** Panel kinds offered for a panel: Camera only when there are cameras, Script only with a script. */
+  const kindsFor = (p: Panel) =>
+    PANEL_KINDS.filter((k) => (!k.camera || app.cameras.length || isCamera(p.kind)) && (!k.script || app.script || isScript(p.kind)));
 
   /** Notes panel device choice: absent `include` means every device, including later ones. */
   function toggleInclude(p: Panel, id: string, on: boolean) {
@@ -333,6 +335,9 @@
             <button onclick={() => add('crew', d.config.id)}><strong>Now &amp; next</strong><span class="dim">Running, standby and the cues after</span></button>
             <button onclick={() => add('cues', d.config.id)}><strong>Cue list</strong><span class="dim">The whole list, following standby</span></button>
           {/each}
+          {#if app.script}
+            <button onclick={() => add('script')}><strong>Script</strong><span class="dim">Follows the show to the last cue</span></button>
+          {/if}
           {#if app.cameras.length}
             <div class="mdev">Cameras</div>
             {#each app.cameras as c (c.id)}
@@ -419,7 +424,8 @@
       {@const all = coversDevices(p.kind)}
       {@const camPanel = isCamera(p.kind)}
       {@const cam = camPanel ? app.cameras.find((c) => c.id === p.cameraId) : undefined}
-      {@const d = all || camPanel ? undefined : app.devices[p.deviceId]}
+      {@const scriptPanel = isScript(p.kind)}
+      {@const d = all || camPanel || scriptPanel ? undefined : app.devices[p.deviceId]}
       <section
         class="panel"
         class:dragging={dragging === p.id}
@@ -430,7 +436,7 @@
         style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
         style:height={narrow ? stackHeight(p) : `${(p.h / ROWS) * 100}%`}
         class:campanel={camPanel}
-        aria-label={all ? 'Stage Crew notes' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
+        aria-label={all ? 'Stage Crew notes' : scriptPanel ? 'Script' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
         <div
@@ -442,6 +448,8 @@
         >
           {#if all}
             <span class="pname">Stage Crew notes{p.include ? ` · ${p.include.length} of ${devices.length} devices` : ''}</span>
+          {:else if scriptPanel}
+            <span class="pname">{app.script?.title || 'Script'}</span>
           {:else if camPanel}
             {#if cam}
               {@const st = cam.status.state}
@@ -467,6 +475,8 @@
               {#if !narrow}
                 <button class="fit" disabled={!pictureSize(p)} title={pictureSize(p) ? "Make the panel the picture's shape" : 'Available once the picture has arrived'} onclick={() => fitPicture(p)}>Fit</button>
               {/if}
+            {:else if scriptPanel}
+              <!-- Nothing to choose: there is one script. -->
             {:else if all}
               <select bind:value={() => p.notesMode ?? 'now', (v) => (p.notesMode = v)} aria-label="Which notes">
                 <option value="now">Now &amp; next</option>
@@ -507,6 +517,12 @@
         {/if}
         <div class="pbody">
           {#if all}<StageCrewNotes panel={p} {devices} />
+          {:else if scriptPanel}
+            {#if app.script}
+              <ScriptText script={app.script} marks={app.marks} live={app.scriptLive} compact follow />
+            {:else}
+              <p class="dim empty">No script yet: import one on the computer running the show.</p>
+            {/if}
           {:else if camPanel}
             {#if p.cameraId}<CameraView cameraId={p.cameraId} />{/if}
           {:else if d}

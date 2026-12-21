@@ -1,0 +1,249 @@
+<!--
+  Place a cue in the script, or change one: pick the device and the cue, and
+  what the book calls it (LX, SQ…). QLab and Eos cues come from their cue lists;
+  TheatreMix doesn't share its list, so its cue is typed (cues seen firing are
+  suggested). A new mark suggests the cue after the previous mark's cue.
+-->
+<script lang="ts">
+  import { onMount, tick, untrack } from 'svelte';
+  import { DEFAULT_CUE_LABEL, app, deleteCueMark, displayName, kindLabel, saveCueMark, scopesOf } from './store.svelte';
+  import type { CueMark, Device } from './types';
+
+  let {
+    draft,
+    x,
+    y,
+    onclose,
+    onmove,
+  }: { draft: CueMark; x: number; y: number; onclose: () => void; onmove: (m: CueMark) => void } = $props();
+
+  const DEVICE_KEY = 'cueview.markDevice';
+  const LABEL_KEY = 'cueview.markLabels';
+  const labels: Record<string, string> = JSON.parse(localStorage.getItem(LABEL_KEY) ?? '{}');
+
+  // The editor is keyed on the mark it opens with: read its starting values once.
+  const init = untrack(() => ({ draft, x, y }));
+  const existing = !!init.draft.id;
+  const devices = $derived(
+    Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))),
+  );
+
+  /** The device a mark's cue belongs to. */
+  function deviceFor(m: CueMark): Device | undefined {
+    const all = Object.values(app.devices);
+    return all.find((d) => scopesOf(d).some((s) => s.id === m.scope)) ?? all.find((d) => d.config.kind === m.deviceKind);
+  }
+
+  const start = existing ? deviceFor(init.draft) : app.devices[localStorage.getItem(DEVICE_KEY) ?? ''];
+  let deviceId = $state(start?.config.id ?? Object.values(app.devices)[0]?.config.id ?? '');
+  const device = $derived(app.devices[deviceId]);
+  const tmix = $derived(device?.config.kind === 'theatremix');
+  const scopes = $derived(scopesOf(device));
+  let scopeId = $state(init.draft.scope);
+  const scope = $derived(scopes.find((s) => s.id === scopeId) ?? scopes[0]);
+  let listId = $state('');
+  const list = $derived(scope?.lists.find((l) => l.id === listId) ?? scope?.lists.find((l) => l.cues.some((c) => c.id === cueId)) ?? scope?.lists[0]);
+  let cueId = $state(init.draft.cueId);
+  let number = $state(init.draft.deviceKind === 'theatremix' ? init.draft.cueNumber : '');
+  let label = $state(init.draft.label || labels[start?.config.id ?? ''] || DEFAULT_CUE_LABEL[start?.config.kind ?? ''] || '');
+  let filter = $state('');
+  let el: HTMLElement | undefined = $state();
+
+  const cues = $derived.by(() => {
+    const f = filter.trim().toLowerCase();
+    const all = list?.cues ?? [];
+    return f ? all.filter((c) => c.number.toLowerCase().startsWith(f) || c.name.toLowerCase().includes(f)) : all;
+  });
+
+  function changeDevice(id: string) {
+    deviceId = id;
+    const d = app.devices[id];
+    label = labels[id] || DEFAULT_CUE_LABEL[d?.config.kind ?? ''] || label;
+    scopeId = '';
+    listId = '';
+    cueId = '';
+  }
+
+  /** Where a block is in the script, to find the mark before this one. */
+  function position(m: Pick<CueMark, 'blockId' | 'at'>): number {
+    const i = app.script?.blocks.findIndex((b) => b.id === m.blockId) ?? -1;
+    return i * 100000 + m.at;
+  }
+
+  onMount(async () => {
+    if (!existing && scope) {
+      // The cue after the one marked last before here, on this device.
+      const here = position(draft);
+      const before = app.marks.filter((m) => m.scope === scope.id && position(m) <= here).at(-1);
+      if (before) {
+        if (tmix) {
+          const n = parseFloat(before.cueNumber);
+          if (!Number.isNaN(n)) number = String(Math.floor(n) + 1);
+        } else {
+          for (const l of scope.lists) {
+            const i = l.cues.findIndex((c) => c.id === before.cueId);
+            if (i >= 0 && l.cues[i + 1]) {
+              listId = l.id;
+              cueId = l.cues[i + 1].id;
+            }
+          }
+        }
+      }
+    }
+    await tick();
+    el?.querySelector('.cues .on')?.scrollIntoView({ block: 'center' });
+    el?.querySelector<HTMLInputElement>('input.first')?.focus();
+  });
+
+  let busy = $state(false);
+  let problem = $state('');
+
+  async function save() {
+    problem = '';
+    const d = device;
+    let m: CueMark = { ...draft, label: label.trim() };
+    if (d && scope) {
+      if (tmix) {
+        const n = number.trim();
+        if (!n) return void (problem = 'Type the TheatreMix cue number.');
+        const seen = scope.lists[0]?.cues.find((c) => c.number === n);
+        m = { ...m, scope: scope.id, scopeName: scope.name, cueId: n, cueNumber: n, cueName: seen?.name ?? '', deviceKind: 'theatremix' };
+      } else {
+        const c = list?.cues.find((k) => k.id === cueId);
+        if (!c) {
+          if (!existing || draft.scope !== scope.id) return void (problem = 'Choose a cue.');
+        } else m = { ...m, scope: scope.id, scopeName: scope.name, cueId: c.id, cueNumber: c.number, cueName: c.name, deviceKind: d.config.kind };
+      }
+    } else if (!existing) {
+      return void (problem = 'That device isn\u2019t connected yet, so its cues aren\u2019t known.');
+    }
+    busy = true;
+    const saved = await saveCueMark(m);
+    busy = false;
+    if (!saved) return;
+    if (d) {
+      localStorage.setItem(DEVICE_KEY, d.config.id);
+      labels[d.config.id] = m.label;
+      localStorage.setItem(LABEL_KEY, JSON.stringify(labels));
+    }
+    onclose();
+  }
+
+  async function remove() {
+    await deleteCueMark(draft.id);
+    onclose();
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.key === 'Escape') onclose();
+    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+      save();
+    }
+  }
+
+  const left = Math.max(8, Math.min(init.x - 20, window.innerWidth - 348));
+  const top = Math.max(8, Math.min(init.y + 14, window.innerHeight - 470));
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="veil" onclick={onclose}></div>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="pop" role="dialog" tabindex="-1" aria-label={existing ? 'Change cue' : 'Place a cue'} style:left="{left}px" style:top="{top}px" bind:this={el} onkeydown={key}>
+  <header>
+    <strong>{existing ? 'Change cue' : 'Place a cue'}</strong>
+    <button class="icon" aria-label="Close" onclick={onclose}>✕</button>
+  </header>
+  {#if devices.length === 0}
+    <p class="dim">Add QLab, Eos or TheatreMix first: their cues are what you place here.</p>
+  {:else}
+    <label>
+      Device
+      <select value={deviceId} onchange={(e) => changeDevice(e.currentTarget.value)}>
+        {#each devices as d (d.config.id)}<option value={d.config.id}>{displayName(d)} ({kindLabel(d.config.kind)})</option>{/each}
+      </select>
+    </label>
+    {#if !tmix && scopes.length > 1}
+      <label>
+        Workspace
+        <select value={scope?.id} onchange={(e) => ((scopeId = e.currentTarget.value), (listId = ''), (cueId = ''))}>
+          {#each scopes as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if !tmix && scope && scope.lists.length > 1}
+      <label>
+        Cue list
+        <select value={list?.id} onchange={(e) => (listId = e.currentTarget.value)}>
+          {#each scope.lists as l (l.id)}<option value={l.id}>{l.name || 'Untitled list'}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if !scope}
+      <p class="dim">{device ? `${displayName(device)} isn't connected, so its cues aren't known yet.` : ''}</p>
+    {:else if tmix}
+      <label>
+        Cue number
+        <input class="first" bind:value={number} list="tmix-seen" inputmode="decimal" placeholder="e.g. 14" />
+      </label>
+      <datalist id="tmix-seen">
+        {#each scope.lists[0]?.cues ?? [] as c (c.id)}<option value={c.number}>{c.name}</option>{/each}
+      </datalist>
+      <p class="dim small">TheatreMix doesn't share its cue list, so type the cue number. Cues fired since connecting are suggested.</p>
+    {:else}
+      <input class="first" bind:value={filter} placeholder="Find a cue by number or name" />
+      <div class="cues" role="listbox" aria-label="Cues">
+        {#each cues as c (c.id)}
+          <button
+            type="button"
+            role="option"
+            aria-selected={c.id === cueId}
+            class:on={c.id === cueId}
+            style:padding-left="{8 + c.depth * 12}px"
+            onclick={() => (cueId = c.id)}
+            ondblclick={() => ((cueId = c.id), save())}
+          ><b>{c.number || '–'}</b> <span>{c.name}</span></button>
+        {:else}
+          <p class="dim small">{list?.cues.length ? 'No cue matches.' : 'This list has no cues.'}</p>
+        {/each}
+      </div>
+    {/if}
+    <label class="row">
+      Called as
+      <input bind:value={label} maxlength="12" placeholder={DEFAULT_CUE_LABEL[device?.config.kind ?? ''] ?? 'Q'} />
+    </label>
+  {/if}
+  {#if problem}<p class="problem">{problem}</p>{/if}
+  <footer>
+    {#if existing}
+      <button onclick={remove} title="Take this cue out of the script">Remove</button>
+      <button onclick={() => (onmove(draft), onclose())} title="Click somewhere else in the script to put it there">Move</button>
+    {/if}
+    <span class="grow"></span>
+    <button onclick={onclose}>Cancel</button>
+    <button class="primary" disabled={busy || devices.length === 0} onclick={save}>{existing ? 'Save' : 'Place'}</button>
+  </footer>
+</div>
+
+<style>
+  .veil { position: fixed; inset: 0; z-index: 30; }
+  .pop {
+    position: fixed; z-index: 31; width: 330px; max-height: 460px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+    background: var(--bg2); border: 1px solid #3a3a3e; border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  }
+  header, footer { display: flex; align-items: center; gap: 6px; }
+  header strong { flex: 1; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--dim); }
+  label.row { flex-direction: row; align-items: center; gap: 8px; }
+  label.row input { width: 90px; }
+  label select, label input { color: var(--text); }
+  .cues { flex: 1; min-height: 120px; overflow-y: auto; border: 1px solid #333; border-radius: 6px; background: var(--bg); }
+  .cues button { display: flex; gap: 8px; width: 100%; text-align: left; background: none; border: none; border-radius: 0; padding: 4px 8px; }
+  .cues button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+  .cues button.on { background: var(--playhead); }
+  .cues button.on span { color: var(--text); }
+  .cues b { min-width: 40px; }
+  .small { font-size: 12px; margin: 0; }
+  .grow { flex: 1; }
+  .problem { color: var(--bad); font-size: 13px; margin: 0; }
+</style>
