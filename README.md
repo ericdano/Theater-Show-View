@@ -22,7 +22,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **Show files**: everything for one show (devices, cameras, TV screen boards, Stage Crew notes, and the script with its cues) in one `.theatershow` file to keep, back up, or open on another computer. See [Show files](#show-files).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
-- **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
+- **Stage Crew notes**: notes attached to cues (see below), or to Stage Crew cues in the script that no device runs (a scene shift, a fly cue), with a full-screen *Stage view* for crew.
   - **Timed notes (QLab)**: a note can go up a set time into its cue (say 1:23 into a song). While the cue runs, the timed note is *Up next* with a countdown; when QLab's elapsed time passes it, it goes up. Several notes can share a cue.
   - **Load from CSV** (Mac and Windows): one note per row, `App type, Cue number, Time into the cue, Note`, e.g. `QLab,5,1:23,Fly in the drop` or `EOS,10,,Curtain needs to go fast!`. App type is QLab, EOS (or ETC, Ion, Gio) or TheatreMix; the time is for QLab and may be blank; a header row is fine. Cues are matched by number (Eos `1/10` names the list), and a preview shows what matched before anything loads. See [docs/stage-crew-notes-example.csv](docs/stage-crew-notes-example.csv).
 - **Stage view**: a board of panels crew arrange for themselves. Notes are kept in one place:
@@ -30,7 +30,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
   - **Cue list** (one per device): read-only, following the cue on standby.
   - **Camera**: live video from one camera. The picture keeps its shape, fitted inside the panel; *Fit* (in Arrange) sizes the panel to the picture.
   - **Script**: the show's script, kept at the last cue that fired (offered once there is a script).
-  - **Stage Crew notes**: the notes of every device together. *Now & next* shows a card per device with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later).
+  - **Stage Crew notes**: the notes of every device together, and of the script's Stage Crew cues. *Now & next* shows a card per device, plus one for the Stage Crew cues, with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later) and whether it shows the Stage Crew cues.
 
   On a phone, panels stack full width in one scrolling column (Arrange moves them with ↑ ↓), and the device list opens over the page from the » button on the slim strip at the left.
 
@@ -116,6 +116,16 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 - A note with no text clears the screen from its cue on.
 - Tap a note in the list to show it now, as a manual override.
 - In QLab, a zero-length cue such as a Memo never registers as running. Theater Show View counts it as fired when the playhead steps from it to the next cue.
+
+### Stage Crew cues in the script
+
+Not every crew cue is a lighting, sound or TheatreMix cue. A scene shift or a fly cue called by the stage manager can be a **Stage Crew cue** in the [script](#script), with no device behind it:
+
+1. In the script, press **Mark cues** and click the word where the cue is called.
+2. In the cue box, choose **Stage Crew cue (no device)**. Give it a number (3, A, Shift 2…), which counts up from the last one, and say what happens ("SL wagon off").
+3. Add its Stage Crew notes in the same box, or later with **Edit…**.
+
+The script's line drives these cues: the script follower stepping through, or a marked QLab, Eos or TheatreMix cue firing. When the line reaches a Stage Crew cue, its notes go up. The next one is on standby, so *Up next* and *Get ready* (for notes marked before the GO) work as for device cues, and jumping back in rehearsal goes back to the right note. In the script, the Stage Crew cue in effect shows green and the next one has the standby ring. Removing a Stage Crew cue removes its notes. They're saved with the script, in show files.
 
 ### Saving and loading notes
 
