@@ -208,7 +208,7 @@
     <div class="t">{#each pieces(b) as p, i (i)}{#if 'mark' in p}<button
           type="button"
           class="cue {p.mark.deviceKind}"
-          class:now={p.mark.id === live.current}
+          class:now={p.mark.id === live.current || p.mark.id === live.crew}
           class:sb={standby(p.mark)}
           class:noted={noted.has(`${p.mark.scope}\u0000${p.mark.cueId}`)}
           data-mark={p.mark.id}
@@ -269,6 +269,7 @@
   .cue.eos { background: #6b5410; color: #ffe9a8; }
   .cue.qlab { background: #1f3f6b; color: #cfe3ff; }
   .cue.theatremix { background: #1d4d3a; color: #c6f2dc; }
+  .cue.crew { background: #4d2a5c; color: #f0d6fb; }
   .marking .cue { cursor: pointer; }
   .marking .cue:hover { border-color: #fff; }
   .cue.sb { border-color: var(--warn); box-shadow: 0 0 0 2px rgba(230, 177, 60, 0.35); }

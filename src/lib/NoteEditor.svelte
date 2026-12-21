@@ -9,6 +9,9 @@
   // svelte-ignore state_referenced_locally
   let atText = $state(formatCueTime(note.at));
   const hasTimes = $derived(scopeHasTimes(draft.scope));
+  /** A Stage Crew cue in the script (no device). */
+  const crewCue = $derived(draft.scope === 'script');
+  const cueText = $derived(crewCue ? `crew cue ${draft.cueNumber || draft.cueName}` : `cue ${draft.cueNumber}`);
   const at = $derived(parseCueTime(atText));
   /** Other notes on this cue. */
   const siblings = $derived(app.notes.filter((n) => n.scope === draft.scope && n.cueId === draft.cueId && n.id !== draft.id));
@@ -36,7 +39,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (app.editing = null)}>
   <form onsubmit={save}>
-    <h3>{draft.id ? 'Edit note' : 'New note'} · cue {draft.cueNumber}{draft.cueName ? ` · ${draft.cueName}` : ''}</h3>
+    <h3>{draft.id ? 'Edit note' : 'New note'} · {cueText}{draft.cueName && draft.cueNumber ? ` · ${draft.cueName}` : ''}</h3>
     {#if siblings.length}
       <p class="dim hint">
         Also on this cue: {siblings.map((n) => (n.at ? formatCueTime(n.at) + ' in' : 'at the GO') + (n.title ? ` (${n.title})` : '')).join(', ')}
@@ -50,8 +53,13 @@
     <label>
       Crew act on this note
       <select bind:value={draft.trigger}>
-        <option value="go">when cue {draft.cueNumber} is fired (GO)</option>
-        <option value="standby">before the GO: flag it when cue {draft.cueNumber} is on standby</option>
+        {#if crewCue}
+          <option value="go">when the show reaches {cueText} in the script</option>
+          <option value="standby">before that: flag it when {cueText} is next</option>
+        {:else}
+          <option value="go">when cue {draft.cueNumber} is fired (GO)</option>
+          <option value="standby">before the GO: flag it when cue {draft.cueNumber} is on standby</option>
+        {/if}
       </select>
     </label>
     {#if hasTimes}

@@ -317,7 +317,8 @@ export interface CueMark {
   cueId: string;
   cueNumber: string;
   cueName: string;
-  deviceKind: DeviceKind | '';
+  /** 'crew': a Stage Crew cue with no device (scope 'script', cue id = the mark's id). */
+  deviceKind: DeviceKind | 'crew' | '';
   /** What the book calls it: LX, SQ, Fly… */
   label: string;
   updatedAt?: number;
@@ -333,6 +334,8 @@ export interface ScriptLive {
   follower?: { holder: string; name: string; since: number } | null;
   /** The line (block id) the show is on: moved by the follower and by marked cues firing. */
   line?: number | null;
+  /** The Stage Crew cue (mark id) the show has reached. */
+  crew?: string | null;
 }
 
 export interface ScriptState {

@@ -43,6 +43,8 @@ export interface Panel {
   z?: number;
   /** Crew notes panels: devices shown; absent = every device, including ones added later. */
   include?: string[];
+  /** Crew notes panels: leave out the script's Stage Crew cues. */
+  hideCrewCues?: boolean;
   /** Crew notes panels: 'now' = current and next note per device; 'all' = every note. */
   notesMode?: 'now' | 'all';
   /** "Now & next" panels: how many cues to list under Up next, the standby cue included. */

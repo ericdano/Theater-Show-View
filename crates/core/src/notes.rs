@@ -254,6 +254,20 @@ impl Notes {
         self.emit_active(&inner, emit);
     }
 
+    /// Nothing has happened yet in a show (it went back before its first
+    /// cue): no note in effect, only the next one.
+    pub fn reset(&self, scope: &str, index: &dyn CueIndex, emit: &Arc<dyn Emit>) {
+        let mut inner = self.inner.lock().unwrap();
+        let before = inner.active.clone();
+        if let Some(a) = inner.active.get_mut(scope) {
+            *a = ActiveNote::default();
+        }
+        update_derived(&mut inner, scope, index);
+        if inner.active != before {
+            self.emit_active(&inner, emit);
+        }
+    }
+
     pub fn on_cue_events(&self, events: &[CueEvent], index: &dyn CueIndex, emit: &Arc<dyn Emit>) {
         let mut inner = self.inner.lock().unwrap();
         let before = inner.active.clone();

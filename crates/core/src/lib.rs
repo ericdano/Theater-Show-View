@@ -273,6 +273,7 @@ impl Core {
         let notes = Notes::new(cfg.data_dir.as_ref().map(|d| d.join("notes.json")));
         let devices = DeviceManager::new(emit.clone(), notes.clone(), cfg.data_dir.as_ref().map(|d| d.join("devices.json")));
         let script = script::store::ScriptStore::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("script.json")));
+        script.set_notes(notes.clone());
         devices.add_listener(script.clone());
         devices.load();
         let discovery = Discovery::new(emit.clone(), cfg.networks, cfg.discovery);

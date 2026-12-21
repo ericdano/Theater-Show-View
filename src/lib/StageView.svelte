@@ -491,6 +491,12 @@
                       {displayName(o)}
                     </label>
                   {/each}
+                  {#if app.marks.some((m) => m.deviceKind === 'crew')}
+                    <label>
+                      <input type="checkbox" checked={!p.hideCrewCues} onchange={(e) => (p.hideCrewCues = !e.currentTarget.checked || undefined)} />
+                      Script: Stage Crew cues
+                    </label>
+                  {/if}
                 </div>
               </details>
             {:else}

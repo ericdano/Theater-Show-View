@@ -5,10 +5,14 @@
   suggested). A new mark suggests the cue after the previous mark's cue.
   A Stage Crew note can be written on the cue at the same time; notes already
   on the cue are listed, to open in the note editor.
+  A Stage Crew cue has no device: just a number and what happens. Its notes go
+  up when the show's line reaches it.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { DEFAULT_CUE_LABEL, app, deleteCueMark, displayName, kindLabel, saveCueMark, saveNote, scopesOf } from './store.svelte';
+  import {
+    CREW_SCOPE, DEFAULT_CUE_LABEL, app, confirmAction, deleteCueMark, displayName, kindLabel, saveCueMark, saveNote, scopesOf,
+  } from './store.svelte';
   import type { CueMark, Device, Note, Trigger } from './types';
 
   let {
@@ -20,6 +24,8 @@
   }: { draft: CueMark; x: number; y: number; onclose: () => void; onmove: (m: CueMark) => void } = $props();
 
   const DEVICE_KEY = 'cueview.markDevice';
+  /** The "device" choice for a Stage Crew cue. */
+  const CREW = '__crew';
   const LABEL_KEY = 'cueview.markLabels';
   const labels: Record<string, string> = JSON.parse(localStorage.getItem(LABEL_KEY) ?? '{}');
 
@@ -36,18 +42,24 @@
     return all.find((d) => scopesOf(d).some((s) => s.id === m.scope)) ?? all.find((d) => d.config.kind === m.deviceKind);
   }
 
-  const start = existing ? deviceFor(init.draft) : app.devices[localStorage.getItem(DEVICE_KEY) ?? ''];
-  let deviceId = $state(start?.config.id ?? Object.values(app.devices)[0]?.config.id ?? '');
-  const device = $derived(app.devices[deviceId]);
+  const remembered = localStorage.getItem(DEVICE_KEY) ?? '';
+  const startCrew = existing ? init.draft.deviceKind === 'crew' : remembered === CREW || Object.keys(app.devices).length === 0;
+  const start = startCrew ? undefined : existing ? deviceFor(init.draft) : app.devices[remembered];
+  let deviceId = $state(startCrew ? CREW : (start?.config.id ?? Object.values(app.devices)[0]?.config.id ?? CREW));
+  const crew = $derived(deviceId === CREW);
+  const device = $derived(crew ? undefined : app.devices[deviceId]);
   const tmix = $derived(device?.config.kind === 'theatremix');
+  let crewName = $state(startCrew ? init.draft.cueName : '');
   const scopes = $derived(scopesOf(device));
   let scopeId = $state(init.draft.scope);
   const scope = $derived(scopes.find((s) => s.id === scopeId) ?? scopes[0]);
   let listId = $state('');
   const list = $derived(scope?.lists.find((l) => l.id === listId) ?? scope?.lists.find((l) => l.cues.some((c) => c.id === cueId)) ?? scope?.lists[0]);
   let cueId = $state(init.draft.cueId);
-  let number = $state(init.draft.deviceKind === 'theatremix' ? init.draft.cueNumber : '');
-  let label = $state(init.draft.label || labels[start?.config.id ?? ''] || DEFAULT_CUE_LABEL[start?.config.kind ?? ''] || '');
+  let number = $state(init.draft.deviceKind === 'theatremix' || startCrew ? init.draft.cueNumber : '');
+  let label = $state(
+    init.draft.label || labels[startCrew ? CREW : (start?.config.id ?? '')] || DEFAULT_CUE_LABEL[startCrew ? 'crew' : (start?.config.kind ?? '')] || '',
+  );
   let filter = $state('');
   let el: HTMLElement | undefined = $state();
 
@@ -60,7 +72,8 @@
   function changeDevice(id: string) {
     deviceId = id;
     const d = app.devices[id];
-    label = labels[id] || DEFAULT_CUE_LABEL[d?.config.kind ?? ''] || label;
+    label = labels[id] || DEFAULT_CUE_LABEL[id === CREW ? 'crew' : (d?.config.kind ?? '')] || label;
+    if (id === CREW) number = existing && init.draft.deviceKind === 'crew' ? init.draft.cueNumber : '';
     scopeId = '';
     listId = '';
     cueId = '';
@@ -72,8 +85,20 @@
     return i * 100000 + m.at;
   }
 
+  /** The crew cue after `n`: 3 → 4, B → C (nothing for other names). */
+  function nextCrewNumber(n: string): string {
+    const v = parseFloat(n);
+    if (!Number.isNaN(v) && /^\d+(\.\d+)?$/.test(n.trim())) return String(Math.floor(v) + 1);
+    if (/^[A-Ya-y]$/.test(n.trim())) return String.fromCharCode(n.trim().charCodeAt(0) + 1);
+    return '';
+  }
+
   onMount(async () => {
-    if (!existing && scope) {
+    if (!existing && crew) {
+      const here = position(draft);
+      const before = app.marks.filter((m) => m.deviceKind === 'crew' && position(m) <= here).at(-1);
+      if (before) number = nextCrewNumber(before.cueNumber);
+    } else if (!existing && scope) {
       // The cue after the one marked last before here, on this device.
       const here = position(draft);
       const before = app.marks.filter((m) => m.scope === scope.id && position(m) <= here).at(-1);
@@ -102,6 +127,7 @@
 
   /** The cue chosen now (show and cue id), for its Stage Crew notes. */
   const target = $derived.by(() => {
+    if (crew) return existing && init.draft.deviceKind === 'crew' ? { scope: CREW_SCOPE, cueId: init.draft.cueId } : null;
     const before = existing ? { scope: init.draft.scope, cueId: init.draft.cueId } : null;
     if (!scope) return before;
     if (tmix) return number.trim() ? { scope: scope.id, cueId: number.trim() } : null;
@@ -124,7 +150,11 @@
     problem = '';
     const d = device;
     let m: CueMark = { ...draft, label: label.trim() };
-    if (d && scope) {
+    if (crew) {
+      if (!number.trim() && !crewName.trim()) return void (problem = 'Give the Stage Crew cue a number, or say what happens.');
+      const keep = existing && init.draft.deviceKind === 'crew' ? init.draft.cueId : '';
+      m = { ...m, scope: CREW_SCOPE, scopeName: 'Stage Crew', cueId: keep, cueNumber: number.trim(), cueName: crewName.trim(), deviceKind: 'crew' };
+    } else if (d && scope) {
       if (tmix) {
         const n = number.trim();
         if (!n) return void (problem = 'Type the TheatreMix cue number.');
@@ -154,15 +184,21 @@
     }
     busy = false;
     if (!saved) return;
-    if (d) {
-      localStorage.setItem(DEVICE_KEY, d.config.id);
-      labels[d.config.id] = m.label;
+    const key = crew ? CREW : d?.config.id;
+    if (key) {
+      localStorage.setItem(DEVICE_KEY, key);
+      labels[key] = m.label;
       localStorage.setItem(LABEL_KEY, JSON.stringify(labels));
     }
     onclose();
   }
 
   async function remove() {
+    // A Stage Crew cue's notes go with it.
+    if (init.draft.deviceKind === 'crew' && cueNotes.length) {
+      const what = cueNotes.length === 1 ? 'its Stage Crew note' : `its ${cueNotes.length} Stage Crew notes`;
+      if (!(await confirmAction(`Remove this Stage Crew cue and ${what}?`, 'Remove'))) return;
+    }
     await deleteCueMark(draft.id);
     onclose();
   }
@@ -187,15 +223,27 @@
     <strong>{existing ? 'Change cue' : 'Place a cue'}</strong>
     <button class="icon" aria-label="Close" onclick={onclose}>✕</button>
   </header>
-  {#if devices.length === 0}
-    <p class="dim">Add QLab, Eos or TheatreMix first: their cues are what you place here.</p>
-  {:else}
+  <label>
+    Cue from
+    <select value={deviceId} onchange={(e) => changeDevice(e.currentTarget.value)}>
+      <option value={CREW}>Stage Crew cue (no device)</option>
+      {#each devices as d (d.config.id)}<option value={d.config.id}>{displayName(d)} ({kindLabel(d.config.kind)})</option>{/each}
+    </select>
+  </label>
+  {#if crew}
     <label>
-      Device
-      <select value={deviceId} onchange={(e) => changeDevice(e.currentTarget.value)}>
-        {#each devices as d (d.config.id)}<option value={d.config.id}>{displayName(d)} ({kindLabel(d.config.kind)})</option>{/each}
-      </select>
+      Crew cue
+      <input class="first" bind:value={number} maxlength="20" placeholder="e.g. 3, A, Shift 2" />
     </label>
+    <label>
+      What happens
+      <input bind:value={crewName} placeholder="e.g. SL wagon off, fly out the drop" />
+    </label>
+    <p class="dim small">
+      A cue the crew take from the script, with no device behind it. Its notes go up when the show reaches this line (the
+      script follower, or a marked cue firing); before that it's on standby.
+    </p>
+  {:else}
     {#if !tmix && scopes.length > 1}
       <label>
         Workspace
@@ -241,9 +289,10 @@
         {/each}
       </div>
     {/if}
+  {/if}
     <label class="row">
       Called as
-      <input bind:value={label} maxlength="12" placeholder={DEFAULT_CUE_LABEL[device?.config.kind ?? ''] ?? 'Q'} />
+      <input bind:value={label} maxlength="12" placeholder={DEFAULT_CUE_LABEL[crew ? 'crew' : (device?.config.kind ?? '')] ?? 'Q'} />
     </label>
     <div class="crew">
       {#each cueNotes as n (n.id)}
@@ -253,7 +302,7 @@
         </button>
       {/each}
       {#if noteOpen}
-        <span class="nlabel">Stage Crew note on {target ? 'this cue' : 'the cue you choose above'}</span>
+        <span class="nlabel">Stage Crew note on {target || crew ? 'this cue' : 'the cue you choose above'}</span>
         <input bind:value={noteTitle} placeholder="Title, e.g. Scene 2 shift: SL wagon" aria-label="Note title" />
         <textarea rows="3" bind:value={noteBody} placeholder="What crew need to know or do from this cue" aria-label="Note"></textarea>
         <select bind:value={noteTrigger} aria-label="When crew act on the note">
@@ -266,7 +315,6 @@
         </button>
       {/if}
     </div>
-  {/if}
   {#if problem}<p class="problem">{problem}</p>{/if}
   <footer>
     {#if existing}
@@ -275,7 +323,7 @@
     {/if}
     <span class="grow"></span>
     <button onclick={onclose}>Cancel</button>
-    <button class="primary" disabled={busy || devices.length === 0} onclick={save}>{existing ? 'Save' : 'Place'}</button>
+    <button class="primary" disabled={busy} onclick={save}>{existing ? 'Save' : 'Place'}</button>
   </footer>
 </div>
 

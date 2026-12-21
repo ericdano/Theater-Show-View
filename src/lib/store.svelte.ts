@@ -348,14 +348,18 @@ export function notesFor(scope: Scope): Note[] {
 }
 
 /** Timed notes are for QLab, the one device that reports how far into a cue it is. */
-export const scopeHasTimes = (scopeId: string) => !scopeId.startsWith('eos:') && !scopeId.startsWith('tmix:');
+export const scopeHasTimes = (scopeId: string) =>
+  !scopeId.startsWith('eos:') && !scopeId.startsWith('tmix:') && scopeId !== 'script';
 
 export { formatCueTime, parseCueTime } from './cueTime';
 import { formatCueTime } from './cueTime';
 import { layout } from './layout.svelte';
 
 /** "Cue 5", or "Cue 5 · 1:23 in" for a timed note. */
-export const noteCue = (n: Note) => `Cue ${n.cueNumber || '?'}${n.at ? ` · ${formatCueTime(n.at)} in` : ''}`;
+export const noteCue = (n: Note) =>
+  n.scope === 'script'
+    ? `Crew cue ${n.cueNumber || n.cueName || '?'}`
+    : `Cue ${n.cueNumber || '?'}${n.at ? ` · ${formatCueTime(n.at)} in` : ''}`;
 
 const cueNum = (n: string) => {
   const v = parseFloat(n);
@@ -679,7 +683,9 @@ export const saveCueMark = (mark: CueMark) => call<CueMark>('save_cue_mark', { m
 export const deleteCueMark = (id: string) => call('delete_cue_mark', { id });
 
 /** How the book usually calls a device's cues. */
-export const DEFAULT_CUE_LABEL: Record<string, string> = { eos: 'LX', qlab: 'SQ', theatremix: 'MX' };
+export const DEFAULT_CUE_LABEL: Record<string, string> = { eos: 'LX', qlab: 'SQ', theatremix: 'MX', crew: 'Crew' };
+/** The show Stage Crew cues in the script belong to (they have no device). */
+export const CREW_SCOPE = 'script';
 export const markText = (m: CueMark) => `${m.label || DEFAULT_CUE_LABEL[m.deviceKind] || 'Q'} ${m.cueNumber}`.trim();
 
 

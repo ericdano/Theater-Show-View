@@ -5,34 +5,65 @@
     below it (flagged "Get ready" when crew must act before the GO, "Next GO"
     when its cue is on standby), or "No upcoming note".
   - Every note: all notes, grouped by show, the current one highlighted.
+  The script's Stage Crew cues (no device) get a card of their own.
 -->
 <script lang="ts">
-  import { app, currentScope, displayName, formatCueTime, kindLabel, noteCue, notesFor, standbyIds } from './store.svelte';
+  import { CREW_SCOPE, app, currentScope, displayName, formatCueTime, kindLabel, noteCue, notesFor, standbyIds } from './store.svelte';
   import type { Panel } from './stage.svelte';
-  import type { Device, Note, QlabLive } from './types';
+  import type { ActiveNote, Device, Note, QlabLive } from './types';
 
   let { panel, devices }: { panel: Panel; devices: Device[] } = $props();
 
   const shown = $derived(devices.filter((d) => !panel.include || panel.include.includes(d.config.id)));
 
-  /** Per device: its show, notes, and the notes in effect and next. */
-  const rows = $derived(
-    shown
-      .map((d) => {
-        const scope = currentScope(d);
-        const notes = scope ? notesFor(scope) : [];
-        const active = scope ? app.active[scope.id] : undefined;
-        const current = app.notes.find((n) => n.id === active?.noteId);
-        const next = app.notes.find((n) => n.id === active?.nextNoteId);
-        const onStandby = !!next && !!scope && standbyIds(d, scope.id).includes(next.cueId);
-        return { d, scope, notes, active, current, next, onStandby, getReady: onStandby && next?.trigger === 'standby' };
-      })
-      .filter((r) => r.notes.length > 0),
-  );
+  interface Row {
+    key: string;
+    /** Absent for the script's Stage Crew cues. */
+    d?: Device;
+    name: string;
+    kind: string;
+    dot: string;
+    notes: Note[];
+    active?: ActiveNote;
+    current?: Note;
+    next?: Note;
+    onStandby: boolean;
+    getReady: boolean;
+  }
+
+  /** Per device (and the script's Stage Crew cues): name, notes, and the notes in effect and next. */
+  const rows = $derived.by(() => {
+    const list: Row[] = shown.map((d) => {
+      const scope = currentScope(d);
+      const notes = scope ? notesFor(scope) : [];
+      const active = scope ? app.active[scope.id] : undefined;
+      const next = app.notes.find((n) => n.id === active?.nextNoteId);
+      const onStandby = !!next && !!scope && standbyIds(d, scope.id).includes(next.cueId);
+      return {
+        key: d.config.id, d, name: scope?.name || displayName(d), kind: kindLabel(d.config.kind), dot: d.status.state, notes, active,
+        current: app.notes.find((n) => n.id === active?.noteId), next, onStandby, getReady: onStandby && next?.trigger === 'standby',
+      };
+    });
+    if (!panel.hideCrewCues) {
+      // In script order: the order of their cue marks.
+      const order = new Map(app.marks.filter((m) => m.deviceKind === 'crew').map((m, i) => [m.cueId, i]));
+      const notes = app.notes
+        .filter((n) => n.scope === CREW_SCOPE)
+        .sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9));
+      const active = app.active[CREW_SCOPE];
+      const next = app.notes.find((n) => n.id === active?.nextNoteId);
+      const onStandby = !!next && app.scriptLive.standby[CREW_SCOPE] === next.cueId;
+      list.push({
+        key: CREW_SCOPE, name: app.script?.title || 'Script', kind: 'Stage Crew cues', dot: 'crewcues', notes, active,
+        current: app.notes.find((n) => n.id === active?.noteId), next, onStandby, getReady: onStandby && next?.trigger === 'standby',
+      });
+    }
+    return list.filter((r) => r.notes.length > 0);
+  });
 
   /** Seconds until a timed note goes up, while its cue is running (QLab). */
-  function untilDue(d: Device, n: Note): number | null {
-    if (!n.at || d.config.kind !== 'qlab') return null;
+  function untilDue(d: Device | undefined, n: Note): number | null {
+    if (!n.at || d?.config.kind !== 'qlab') return null;
     const el = (d.live as QlabLive | null)?.workspaces?.[n.scope]?.elapsed?.[n.cueId];
     return el == null ? null : Math.max(0, n.at - el);
   }
@@ -52,9 +83,9 @@
   {#if rows.length === 0}
     <p class="empty">No Stage Crew notes {shown.length < devices.length ? 'for the devices chosen' : 'yet'}.</p>
   {:else if panel.notesMode === 'all'}
-    {#each rows as r (r.d.config.id)}
+    {#each rows as r (r.key)}
       <section class="show">
-        <h3><span class="dot {r.d.status.state}"></span> {r.scope?.name || displayName(r.d)} <span class="kind">{kindLabel(r.d.config.kind)}</span></h3>
+        <h3><span class="dot {r.dot}"></span> {r.name} <span class="kind">{r.kind}</span></h3>
         {#each r.notes as n (n.id)}
           <div class="n" data-id={n.id} class:cur={n.id === r.active?.noteId} class:nxt={n.id === r.active?.nextNoteId}>
             <div class="q">
@@ -70,11 +101,11 @@
     {/each}
   {:else}
     <div class="cards">
-      {#each rows as r (r.d.config.id)}
+      {#each rows as r (r.key)}
         <article class:ready={r.getReady}>
-          <h3><span class="dot {r.d.status.state}"></span> {r.scope?.name || displayName(r.d)} <span class="kind">{kindLabel(r.d.config.kind)}</span></h3>
+          <h3><span class="dot {r.dot}"></span> {r.name} <span class="kind">{r.kind}</span></h3>
           {#if r.current}
-            <div class="since">{noteCue(r.current)}{r.current.cueName ? ` · ${r.current.cueName}` : ''}{r.active?.inferred ? ' · from playhead' : ''}</div>
+            <div class="since">{noteCue(r.current)}{r.current.cueName && r.current.cueNumber ? ` · ${r.current.cueName}` : ''}{r.active?.inferred ? (r.d ? ' · from playhead' : ' · from the script') : ''}</div>
             {#if r.current.title}<div class="ntitle">{r.current.title}</div>{/if}
             {#if r.current.body}<p class="nbody">{r.current.body}</p>{/if}
           {:else}
@@ -84,10 +115,10 @@
             {@const due = untilDue(r.d, r.next)}
             <div class="next">
               <div class="nl">
-                Up next · {noteCue(r.next)}{r.next.cueName ? ` · ${r.next.cueName}` : ''}
+                Up next · {noteCue(r.next)}{r.next.cueName && r.next.cueNumber ? ` · ${r.next.cueName}` : ''}
                 {#if due != null}<span class="go-tag">in {formatCueTime(due) || '0:00'}</span>
                 {:else if r.getReady}<span class="ready-tag">Get ready: before the GO</span>
-                {:else if r.onStandby}<span class="go-tag">Next GO</span>{/if}
+                {:else if r.onStandby}<span class="go-tag">{r.d ? 'Next GO' : 'Next in the script'}</span>{/if}
               </div>
               {#if r.next.title}<div class="nt">{r.next.title}</div>{/if}
               {#if r.next.body}<p class="nb">{r.next.body}</p>{/if}
@@ -104,6 +135,7 @@
 <style>
   .cn { height: 100%; overflow-y: auto; container-type: inline-size; padding: 8px; box-sizing: border-box; }
   .empty { color: var(--dim); padding: 12px; margin: 0; }
+  .dot.crewcues { background: #b98ad0; }
   h3 { margin: 0 0 6px; font-size: calc(var(--s-scale, 1) * clamp(12px, 2.2cqw, 18px)); font-weight: 500; color: var(--dim); display: flex; align-items: center; gap: 8px; }
   .kind { font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
   /* Now & next: cards side by side when there's room. */
