@@ -253,7 +253,7 @@
         </button>
       {/each}
       {#if noteOpen}
-        <span class="nlabel">Stage Crew note on this cue</span>
+        <span class="nlabel">Stage Crew note on {target ? 'this cue' : 'the cue you choose above'}</span>
         <input bind:value={noteTitle} placeholder="Title, e.g. Scene 2 shift: SL wagon" aria-label="Note title" />
         <textarea rows="3" bind:value={noteBody} placeholder="What crew need to know or do from this cue" aria-label="Note"></textarea>
         <select bind:value={noteTrigger} aria-label="When crew act on the note">
@@ -261,7 +261,7 @@
           <option value="standby">Flag it on standby, before the GO</option>
         </select>
       {:else}
-        <button type="button" class="addnote" onclick={() => (noteOpen = true)} disabled={!target && !tmix}>
+        <button type="button" class="addnote" onclick={() => (noteOpen = true)}>
           ＋ {cueNotes.length ? 'Another Stage Crew note' : 'Stage Crew note'} on this cue
         </button>
       {/if}
