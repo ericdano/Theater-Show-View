@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, start } from '$lib/store.svelte';
+  import { app, managesShows, openShow, saveShow, saveShowAs, start } from '$lib/store.svelte';
   import Sidebar from '$lib/Sidebar.svelte';
   import DeviceView from '$lib/DeviceView.svelte';
   import NotesPanel from '$lib/NotesPanel.svelte';
@@ -41,6 +41,9 @@
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'b') { layout.sidebarCollapsed = !layout.sidebarCollapsed; e.preventDefault(); }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') { layout.notesVisible = !layout.notesVisible; e.preventDefault(); }
+      // Show files: Save, Save As, Open.
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { if (e.shiftKey) saveShowAs(); else saveShow(); e.preventDefault(); }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'o' && managesShows()) { openShow(); e.preventDefault(); }
       if (e.key === 'Escape' && app.stageMode) {
         // In Arrange mode, Esc finishes arranging first.
         if (board.arranging) board.arranging = false;

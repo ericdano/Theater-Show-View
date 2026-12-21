@@ -250,3 +250,15 @@ export interface ServerBoard {
   /** Unix time in ms. */
   updatedAt: number;
 }
+
+/** The open show (see crates/core/src/show.rs). */
+export interface ShowInfo {
+  name: string;
+  /** The show file's name, without its folder; empty until first saved. */
+  file: string;
+  hasFile: boolean;
+  /** Changed since it was last saved. */
+  modified: boolean;
+  /** Passwords go into the file when it's saved. */
+  passwords: boolean;
+}

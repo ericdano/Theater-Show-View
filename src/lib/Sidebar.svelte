@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     addDevice, app, canEdit, confirmRemoveDevice, deviceGroups, displayName, editDevice, foundKey, hiddenFound, hideFound,
-    kindLabel, leaveDemo, networkHint, rescan, select,
+    kindLabel, leaveDemo, managesShows, canSaveShow, networkHint, newShow, openShow, rescan, saveShow, saveShowAs, select,
   } from './store.svelte';
   import type { Device, DeviceKind } from './types';
   import { layout } from './layout.svelte';
@@ -16,6 +16,14 @@
   let port = $state<number | undefined>();
   let group = $state('');
   let showHidden = $state(false);
+  let showMenu = $state(false);
+  const mod = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl+';
+
+  /** Run a Show menu command (the menu closes first). */
+  function pick(f: () => unknown) {
+    showMenu = false;
+    f();
+  }
 
   const devices = $derived(
     Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))),
@@ -106,6 +114,33 @@
       <button class="icon" title="Settings" onclick={() => (app.settingsOpen = true)}>⚙</button>
     </span>
   </header>
+
+  {#if app.show && !app.status?.demo}
+    {@const sh = app.show}
+    <div class="show">
+      <span class="show-name" title={sh.hasFile ? `Show file: ${sh.file}` : 'Not saved to a show file yet'}>
+        <span class="show-label">Show</span>
+        <span class="show-title">{sh.name}</span>
+        {#if sh.modified}<span class="unsaved" title="Changes not saved to the show file">●</span>{/if}
+      </span>
+      {#if managesShows()}
+        <button class="icon" title="Show file" aria-haspopup="menu" aria-expanded={showMenu} onclick={() => (showMenu = !showMenu)}>⋯</button>
+      {:else if canSaveShow()}
+        <button class="save" disabled={!sh.modified} title="Save the show to its file on the server" onclick={saveShow}>Save</button>
+      {/if}
+      {#if showMenu}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="menu-backdrop" onclick={() => (showMenu = false)}></div>
+        <div class="menu" role="menu">
+          <button role="menuitem" onclick={() => pick(newShow)}>New Show…</button>
+          <button role="menuitem" onclick={() => pick(openShow)}>Open Show… <kbd>{mod}O</kbd></button>
+          <hr />
+          <button role="menuitem" onclick={() => pick(saveShow)}>Save Show <kbd>{mod}S</kbd></button>
+          <button role="menuitem" onclick={() => pick(saveShowAs)}>Save Show As… <kbd>{mod}⇧S</kbd></button>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if app.status?.settings.mode === 'client'}
     {@const r = app.status.remote}
@@ -234,6 +269,21 @@
 {/if}
 
 <style>
+  .show { position: relative; display: flex; align-items: center; gap: 6px; margin: 0 8px 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .show-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+  .show-label { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .show-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .unsaved { color: var(--warn); font-size: 10px; }
+  .show .save { padding: 2px 10px; font-size: 13px; }
+  .menu-backdrop { position: fixed; inset: 0; z-index: 20; }
+  .menu {
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 21; min-width: 210px; display: flex; flex-direction: column;
+    background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+  .menu button { display: flex; justify-content: space-between; gap: 16px; background: none; border: none; text-align: left; padding: 6px 10px; border-radius: 5px; }
+  .menu button:hover { background: #2e3440; }
+  .menu kbd { font-family: inherit; color: var(--dim); font-size: 12px; }
+  .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   .scan { margin: 0 12px 6px; width: calc(100% - 24px); }
   nav { background: var(--bg2); overflow-y: auto; padding-bottom: 20px; min-width: 0; }
   .rail { width: 46px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; }

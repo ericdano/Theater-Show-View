@@ -6,6 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
+  ShowInfo,
 } from './types';
 
 export const app = $state({
@@ -14,6 +15,8 @@ export const app = $state({
   cameras: [] as Camera[],
   /** Stage view boards saved on the server for TV screens, by name. */
   boards: [] as ServerBoard[],
+  /** The open show; null when not connected, or from a server older than show files. */
+  show: null as ShowInfo | null,
   /**
    * Set when running in a browser as a TV screen (kiosk) instead of in the
    * app: whether the server connection is up, and why not.
@@ -54,11 +57,14 @@ export interface EngineState {
   cameras?: Camera[];
   /** Absent from servers older than TV screens. */
   boards?: ServerBoard[];
+  /** Absent from servers older than show files. */
+  show?: ShowInfo;
 }
 
 export function applyState(s: EngineState) {
   app.cameras = s.cameras ?? [];
   app.boards = s.boards ?? [];
+  app.show = s.show ?? null;
   const devices: Record<string, Device> = {};
   for (const d of s.devices) devices[d.config.id] = d;
   app.devices = devices;
@@ -106,6 +112,9 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
   'notes-active': (p: { active: Record<string, ActiveNote> }) => (app.active = p.active),
   cameras: (p: { cameras: Camera[] }) => (app.cameras = p.cameras),
   boards: (p: { boards: ServerBoard[] }) => (app.boards = p.boards),
+  show: (p: ShowInfo) => {
+    app.show = p;
+  },
   // Full state after switching mode or (re)connecting to a server.
   resync: (p: EngineState) => applyState(p),
 };
@@ -487,6 +496,96 @@ export async function importAllNotes() {
     if (s.unmatched.length) lines.push(`No matching cue for: ${s.unmatched.join(', ')}.`);
     lines.push("Notes for shows that aren't connected now appear when they connect.");
     await message(lines.join('\n\n'), { title: 'Theater Show View' });
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+// Show files: New, Open and Save As happen on the computer that runs the show;
+// Save also works from an app with the edit passcode when the show has a file.
+
+const SHOW_FILTER = [{ name: 'Theater Show View show', extensions: ['theatershow'] }];
+
+/** This app runs the show, so it can start, open and save shows. */
+export const managesShows = () => app.status?.settings.mode === 'standalone' && !app.status.clientOnly;
+
+/** This app can save the show (to its file, or by choosing one). */
+export const canSaveShow = () =>
+  !!app.show && !app.status?.demo && canEdit() && (managesShows() || (app.status?.settings.mode === 'client' && app.show.hasFile));
+
+/** Any camera password or device passcode that a show file could include. */
+function hasPasswords() {
+  return (
+    app.cameras.some((c) => c.hasPassword) ||
+    Object.values(app.devices).some((d) => Object.entries(d.config.fields ?? {}).some(([k, v]) => /pass/i.test(k) && v))
+  );
+}
+
+/** Save the show to its file, or choose one. True once saved. */
+export async function saveShow(): Promise<boolean> {
+  if (!canSaveShow()) return false;
+  if (!app.show?.hasFile) return saveShowAs();
+  const info = await call<ShowInfo>('save_show');
+  if (info) app.show = info;
+  return !!info;
+}
+
+/** Save the show to a file chosen on this computer. True once saved. */
+export async function saveShowAs(): Promise<boolean> {
+  if (!managesShows()) return false;
+  const name = app.show?.hasFile ? app.show.name : 'Show';
+  const path = await save({ title: 'Save show', defaultPath: `${name}.theatershow`, filters: SHOW_FILTER });
+  if (!path) return false;
+  const passwords =
+    hasPasswords() &&
+    (await ask(
+      'Put camera passwords and QLab passcodes in the show file? Anyone who has the file can read them. Left out, they stay on this computer and are kept when the show is opened here again.',
+      { title: 'Save show', kind: 'warning', okLabel: 'Include', cancelLabel: 'Leave out' },
+    ));
+  try {
+    app.show = await invoke<ShowInfo>('show_save_as', { path, passwords });
+    return true;
+  } catch (e) {
+    app.error = String(e);
+    return false;
+  }
+}
+
+/** Before replacing the show: offer to save unsaved changes. False to stop. */
+async function settleUnsaved(): Promise<boolean> {
+  if (!app.show?.modified) return true;
+  const r = await message(`“${app.show.name}” has changes that aren't saved.`, {
+    title: 'Theater Show View',
+    kind: 'warning',
+    buttons: { yes: 'Save', no: "Don't Save", cancel: 'Cancel' },
+  });
+  if (r === 'Yes' || r === 'Save') return saveShow();
+  return r === 'No' || r === "Don't Save";
+}
+
+/** Open a show file in place of the current show. */
+export async function openShow() {
+  if (!managesShows() || !(await settleUnsaved())) return;
+  const path = await open({ title: 'Open show', filters: SHOW_FILTER, multiple: false, directory: false });
+  if (!path || Array.isArray(path)) return;
+  try {
+    await invoke<string>('show_open', { path });
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+/** Start a new show, keeping this computer's devices and cameras if wanted. */
+export async function newShow() {
+  if (!managesShows() || !(await settleUnsaved())) return;
+  const r = await message('Start a new show. Keep the devices and cameras you have now? Notes and TV screen boards start empty either way.', {
+    title: 'New show',
+    buttons: { yes: 'Keep devices and cameras', no: 'Start empty', cancel: 'Cancel' },
+  });
+  const keep = r === 'Yes' || r === 'Keep devices and cameras';
+  if (!keep && r !== 'No' && r !== 'Start empty') return;
+  try {
+    await invoke('show_new', { keepEquipment: keep });
   } catch (e) {
     app.error = String(e);
   }

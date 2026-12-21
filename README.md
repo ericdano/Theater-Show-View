@@ -15,6 +15,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Cameras**: live video from RTSP cameras (H.264), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
 - **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
+- **Show files**: everything for one show (devices, cameras, TV screen boards and Stage Crew notes) in one `.theatershow` file to keep, back up, or open on another computer. See [Show files](#show-files).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
 - **Stage Crew notes**: notes attached to cues (see below), with a full-screen *Stage view* for crew.
@@ -60,14 +61,26 @@ Two ways to run a server:
 
    ```sh
    THEATERSHOWVIEW_EDIT_PASSCODE=… THEATERSHOWVIEW_VIEW_PASSCODE=… \
-     theatershowview-server --data-dir /srv/cueview --network 10.98.1.0/24
+     theatershowview-server --data-dir /srv/cueview --network 10.98.1.0/24 \
+       --show /srv/shows/Chicago.theatershow
    ```
 
-   `theatershowview-server --help` lists every option. Add devices from any app connected with the edit passcode.
+   `theatershowview-server --help` lists every option. `--show` runs a [show file](#show-files). Add devices from any app connected with the edit passcode.
 
 **Apps start in server mode by default.** On first launch the app asks for the server's address and passcode. Using a device on its own, talking to QLab and the consoles directly, is a deliberate switch: on that first screen, or later in Settings. This means a crew device left at its defaults never contacts a show device itself. A saved choice is kept.
 
 Traffic is not encrypted, so use it on show networks you control.
+
+## Show files
+
+A show file (`.theatershow`) holds everything for one show: the devices (with their groups and settings), the cameras, the TV screen boards and every Stage Crew note.
+
+- **On a Mac or Windows computer running the show**, use the **Show** box at the top of the device list: **New Show…**, **Open Show…** (⌘O), **Save Show** (⌘S) and **Save Show As…** (⇧⌘S). On Windows, use Ctrl. A dot after the show's name means there are changes not saved to the file yet.
+- **Nothing is lost if you forget to save.** Every change is also kept on the computer as it happens, and the app opens where it left off. The show file is the copy you keep.
+- **Passwords are your choice.** If the show has camera passwords or QLab passcodes, Save Show As… asks whether to put them in the file. Left out, they stay on this computer, and opening the show here again keeps them.
+- **New Show** can keep the devices and cameras you have, for the next show in the same theater, or start empty.
+- **Apps connected with the edit passcode**, such as the stage manager's iPad, can press **Save** to save the show to the server's file. Opening and starting shows happens on the server computer. Apps connected while a show is opened reconnect by themselves.
+- **Headless server**: `--show /srv/shows/Chicago.theatershow` runs that show. The server opens it at every start and saves it after every change, so the file is always current. If the file doesn't exist yet, it's created without passwords, which stay in the server's data folder. A file saved with passwords keeps them.
 
 ## Stage Crew notes
 

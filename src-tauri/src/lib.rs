@@ -459,6 +459,51 @@ async fn import_all_notes(state: tauri::State<'_, AppState>, path: String, repla
     call(state, Request::RestoreNotes { notes: file.notes, replace }).await
 }
 
+/// Stop the local engine, change its data folder with `f`, and start it again.
+/// Shows are opened and started only on the computer that runs them.
+async fn with_engine_stopped<T>(state: &AppState, f: impl FnOnce(&std::path::Path) -> Result<T, String>) -> Result<T, String> {
+    let settings = state.settings.lock().await.clone();
+    if settings.mode != Mode::Standalone {
+        return Err("shows are opened on the computer that runs the show: in Settings, choose Connect to devices directly".into());
+    }
+    let dir = state.dir.clone().ok_or("this app has no data folder")?;
+    if let Backend::Local { core, share, .. } = std::mem::replace(&mut *state.backend.lock().await, Backend::None) {
+        if let Some(h) = share {
+            h.stop();
+        }
+        core.shutdown();
+    }
+    let out = f(&dir);
+    // Start again whatever happened: a failed open leaves the show as it was.
+    state.apply(&settings).await?;
+    out
+}
+
+/// Open a show file in place of the current show (standalone mode).
+#[tauri::command]
+async fn show_open(state: tauri::State<'_, AppState>, path: String) -> Result<String, String> {
+    // Check the file before stopping anything.
+    cueview_core::show::read(std::path::Path::new(&path))?;
+    with_engine_stopped(&state, |dir| cueview_core::show::open(dir, std::path::Path::new(&path))).await
+}
+
+/// Start a new, unsaved show, keeping this computer's devices and cameras if asked.
+#[tauri::command]
+async fn show_new(state: tauri::State<'_, AppState>, keep_equipment: bool) -> Result<(), String> {
+    with_engine_stopped(&state, |dir| cueview_core::show::new(dir, keep_equipment)).await
+}
+
+/// Save the show to a file chosen on this computer.
+#[tauri::command]
+async fn show_save_as(state: tauri::State<'_, AppState>, path: String, passwords: bool) -> Result<Value, String> {
+    let backend = state.backend.lock().await;
+    let Backend::Local { core, .. } = &*backend else {
+        return Err("shows are saved to a file on the computer that runs the show".into());
+    };
+    let info = core.save_show(Some(std::path::Path::new(&path)), Some(passwords))?;
+    serde_json::to_value(info).map_err(|e| e.to_string())
+}
+
 /// True while other apps are connected to this app's server (an update would
 /// restart the app and disconnect them). Also true if the backend is busy
 /// being switched, to err on the side of not interrupting.
@@ -520,6 +565,9 @@ pub fn run() {
             import_notes,
             export_all_notes,
             import_all_notes,
+            show_open,
+            show_new,
+            show_save_as,
             server_sessions,
             server_disconnect,
             server_allow,

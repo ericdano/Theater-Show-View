@@ -7,6 +7,7 @@
 //! ```text
 //! theatershowview-server --data-dir /srv/cueview --network 10.98.1.0/24 --listen 10.98.10.5
 //! THEATERSHOWVIEW_EDIT_PASSCODE=sm THEATERSHOWVIEW_VIEW_PASSCODE=crew theatershowview-server
+//! theatershowview-server --show "/srv/shows/Chicago.theatershow"
 //! ```
 //!
 //! The program was called `cueview-server` (then `theater-view-server`), with
@@ -53,13 +54,19 @@ struct Args {
     #[arg(long, default_value = "", env = "THEATERSHOWVIEW_EDIT_PASSCODE", hide_env_values = true)]
     edit_passcode: String,
 
+    /// Show file (.theatershow) to run: opened at every start and kept up to
+    /// date as devices, cameras, boards and notes change. Created if missing.
+    /// Without it, the show lives only in the data folder.
+    #[arg(long, value_name = "FILE", env = "THEATERSHOWVIEW_SHOW")]
+    show: Option<PathBuf>,
+
     /// Name shown in apps.
     #[arg(long, default_value = "Theater Show View server", env = "THEATERSHOWVIEW_NAME")]
     name: String,
 }
 
 /// Environment variables the server reads, without their prefix.
-const ENV_NAMES: [&str; 7] = ["LISTEN", "PORT", "DATA_DIR", "NETWORKS", "VIEW_PASSCODE", "EDIT_PASSCODE", "NAME"];
+const ENV_NAMES: [&str; 8] = ["LISTEN", "PORT", "DATA_DIR", "NETWORKS", "VIEW_PASSCODE", "EDIT_PASSCODE", "NAME", "SHOW"];
 
 /// Copy each old `THEATERVIEW_*` or `CUEVIEW_*` variable to its
 /// `THEATERSHOWVIEW_*` name when that isn't set.
@@ -109,10 +116,25 @@ async fn run(args: Args) -> Result<(), String> {
         }
         OLD_DATA_DIRS.iter().map(PathBuf::from).find(|old| old.is_dir()).unwrap_or(new)
     });
+    // The show file is always up to date (autosaved), so it is opened at every start.
+    let show_file = args.show;
+    if let Some(file) = &show_file
+        && file.exists()
+    {
+        let name = cueview_core::show::open(&data_dir, file)?;
+        log::info!("show: {name} ({})", file.display());
+    }
     let core = Core::start(
         CoreConfig { data_dir: Some(data_dir), networks, discovery: !args.no_discovery },
         vec![],
     );
+    if let Some(file) = &show_file {
+        if !file.exists() {
+            let info = core.save_show(Some(file), Some(false))?;
+            log::info!("show: {} (new file {})", info.name, file.display());
+        }
+        core.set_autosave(true);
+    }
     let server = cueview_core::server::start(
         core.clone(),
         ServerConfig {

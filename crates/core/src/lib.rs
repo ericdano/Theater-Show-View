@@ -9,15 +9,16 @@
 //! * [`demo`]: a simulated QLab and Eos running a show, for trying the app.
 //! * [`video`]: RTSP cameras relayed to apps over WebRTC.
 //! * [`boards`]: Stage view boards saved by name, for TV screens.
+//! * [`show`]: show files, everything above in one file to keep and open again.
+//! * [`script`]: scripts read from PDF and Word files.
 //! * [`web`]: the app's pages, served to browsers (TV screens).
 //!
 //! State leaves the engine only through [`Emit`] as named JSON events:
 //! `device-status`, `device-structure`, `device-live`, `device-name`,
 //! `device-removed`, `discovery`, `notes-changed`, `notes-active`, `cameras`,
-//! `boards`.
+//! `boards`, `show`.
 
 pub mod boards;
-pub mod script;
 pub mod client;
 pub mod demo;
 pub mod device;
@@ -27,14 +28,16 @@ pub mod net;
 pub mod notes;
 pub mod osc;
 pub mod qlab;
+pub mod script;
 pub mod server;
+pub mod show;
 pub mod store;
 pub mod tmix;
 pub mod video;
 pub mod web;
 
-use std::path::PathBuf;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -131,6 +134,9 @@ pub enum Request {
     /// Save a Stage view board for TV screens, replacing one of the same name.
     SaveBoard { name: String, layout: Value },
     RemoveBoard { name: String },
+    /// Save the open show to its file, on the computer running the engine.
+    /// Choosing a file, opening and starting shows happen only on that computer.
+    SaveShow,
 }
 
 impl Request {
@@ -155,6 +161,28 @@ pub struct Core {
     pub cameras: video::Cameras,
     pub boards: boards::Boards,
     pub emit: Arc<Fanout>,
+    data_dir: Option<PathBuf>,
+    /// The open show, and what apps were last told about it.
+    show: Mutex<show::ShowState>,
+    show_sent: Mutex<Option<show::ShowInfo>>,
+    /// Save the show to its file after every change (the headless server's `--show`).
+    autosave: std::sync::atomic::AtomicBool,
+}
+
+/// Checks for unsaved changes after the engine changes something by itself
+/// (notes following renamed cues, for example).
+struct ShowWatch(OnceLock<Weak<Core>>);
+
+impl Emit for ShowWatch {
+    fn emit(&self, event: &str, _: Value) {
+        if matches!(event, "notes-changed" | "cameras" | "boards" | "device-removed")
+            && let Some(core) = self.0.get().and_then(Weak::upgrade)
+            && let Some(rt) = tokio::runtime::Handle::try_current().ok().or_else(|| RUNTIME.get().cloned())
+        {
+            // Later, not now: the event may be sent while a store is locked.
+            rt.spawn(async move { core.show_check() });
+        }
+    }
 }
 
 impl Core {
@@ -176,7 +204,86 @@ impl Core {
         let discovery = Discovery::new(emit.clone(), cfg.networks, cfg.discovery);
         let cameras = video::Cameras::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("cameras.json")));
         let boards = boards::Boards::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("boards.json")));
-        Arc::new(Core { devices, notes, discovery, cameras, boards, emit: fanout })
+        let show = cfg.data_dir.as_deref().map(show::current).unwrap_or_default();
+        let watch = Arc::new(ShowWatch(OnceLock::new()));
+        fanout.add(watch.clone());
+        let core = Arc::new(Core {
+            devices,
+            notes,
+            discovery,
+            cameras,
+            boards,
+            emit: fanout,
+            data_dir: cfg.data_dir,
+            show: Mutex::new(show),
+            show_sent: Mutex::default(),
+            autosave: Default::default(),
+        });
+        if core.data_dir.is_none() {
+            // Nothing is saved (the demo): nothing to lose either.
+            core.show.lock().unwrap().saved = core.content().fingerprint();
+        }
+        let _ = watch.0.set(Arc::downgrade(&core));
+        core
+    }
+
+    /// What the open show is made of now, passwords included.
+    pub fn content(&self) -> show::Content {
+        show::Content {
+            devices: self.devices.configs(),
+            cameras: self.cameras.configs(),
+            boards: self.boards.snapshot(),
+            notes: self.notes.list(),
+        }
+    }
+
+    pub fn show_info(&self) -> show::ShowInfo {
+        self.show.lock().unwrap().info(&self.content())
+    }
+
+    /// Keep the show file up to date by saving it after every change.
+    pub fn set_autosave(&self, on: bool) {
+        self.autosave.store(on, std::sync::atomic::Ordering::Relaxed);
+        self.show_check();
+    }
+
+    /// Tell apps if the show's name or saved state changed (saving first when
+    /// autosaving).
+    pub fn show_check(&self) {
+        let info = self.show_info();
+        if info.modified && info.has_file && self.autosave.load(std::sync::atomic::Ordering::Relaxed) {
+            // save_show checks again once saved.
+            if let Err(e) = self.save_show(None, None) {
+                log::error!("could not save the show: {e}");
+            } else {
+                return;
+            }
+        }
+        let mut sent = self.show_sent.lock().unwrap();
+        if sent.as_ref() != Some(&info) {
+            *sent = Some(info.clone());
+            drop(sent);
+            self.emit.emit("show", serde_json::to_value(info).unwrap_or_default());
+        }
+    }
+
+    /// Save the show to `path`, or to its own file when `None`. `passwords:
+    /// None` keeps the choice made when the show was last saved.
+    pub fn save_show(&self, path: Option<&Path>, passwords: Option<bool>) -> Result<show::ShowInfo, String> {
+        let mut st = self.show.lock().unwrap().clone();
+        let path = match path {
+            Some(p) if p.extension().is_some_and(|e| e == show::EXTENSION) => p.to_path_buf(),
+            Some(p) => PathBuf::from(format!("{}.{}", p.display(), show::EXTENSION)),
+            None if !st.path.is_empty() => PathBuf::from(&st.path),
+            None => return Err("this show hasn't been saved to a file yet: save it on the computer running Theater Show View".into()),
+        };
+        let passwords = passwords.unwrap_or(st.passwords);
+        let content = self.content();
+        show::write(&path, content.clone(), passwords)?;
+        show::saved(self.data_dir.as_deref(), &mut st, &path, &content, passwords)?;
+        *self.show.lock().unwrap() = st;
+        self.show_check();
+        Ok(self.show_info())
     }
 
     /// Stop all device connections and discovery (used when switching modes).
@@ -218,6 +325,7 @@ impl Core {
             "discovery": self.discovery.state(),
             "cameras": self.cameras.snapshot(),
             "boards": self.boards.snapshot(),
+            "show": self.show_info(),
         })
     }
 
@@ -225,6 +333,15 @@ impl Core {
         if req.needs_edit() && role != Role::Edit {
             return Err("this connection is view-only".into());
         }
+        let changes = req.needs_edit();
+        let out = self.handle_inner(req).await;
+        if changes {
+            self.show_check();
+        }
+        out
+    }
+
+    async fn handle_inner(&self, req: Request) -> Result<Value, String> {
         let emit: Arc<dyn Emit> = self.emit.clone();
         let ok = |_| Ok(Value::Null);
         match req {
@@ -299,6 +416,7 @@ impl Core {
                 self.boards.save(&name, layout).and_then(|b| serde_json::to_value(b).map_err(|e| e.to_string()))
             }
             Request::RemoveBoard { name } => self.boards.remove(&name).and_then(ok),
+            Request::SaveShow => self.save_show(None, None).and_then(|i| serde_json::to_value(i).map_err(|e| e.to_string())),
         }
     }
 }

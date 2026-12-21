@@ -132,6 +132,11 @@ impl Notes {
             }
     }
 
+    /// Every note, as saved.
+    pub fn list(&self) -> Vec<Note> {
+        self.inner.lock().unwrap().notes.clone()
+    }
+
     pub fn state(&self) -> serde_json::Value {
         let inner = self.inner.lock().unwrap();
         json!({ "notes": inner.notes, "active": inner.active })

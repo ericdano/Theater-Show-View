@@ -205,6 +205,11 @@ impl Cameras {
         self.0.snapshot()
     }
 
+    /// The cameras as saved, passwords included (for show files; never sent to apps).
+    pub fn configs(&self) -> Vec<CameraConfig> {
+        self.0.cams.lock().unwrap().iter().map(|c| c.config.clone()).collect()
+    }
+
     pub fn add(&self, name: String, url: &str, username: String, password: String) -> Result<CameraInfo, String> {
         let (url, u, p) = split_url(url)?;
         let config = CameraConfig {
