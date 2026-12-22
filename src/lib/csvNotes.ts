@@ -1,4 +1,4 @@
-// Stage Crew notes from a CSV file, one note per row:
+// Deck Crew notes from a CSV file, one note per row:
 //
 //   App type, Cue number, Time into the cue, Note
 //   QLab,     5,          1:23,              Fly in the drop

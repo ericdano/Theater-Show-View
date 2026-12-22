@@ -5,9 +5,17 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
+  Crew,
   ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
   ShowInfo, Script, CueMark, ScriptLive, ScriptState, UsbCameras, UsbSource,
 } from './types';
+
+/** The crews a show starts with (the engine's defaults, for before it answers). */
+export const DEFAULT_CREWS: Crew[] = ['#4aa3ff', '#f0a03c', '#5cc46a', '#d070d0'].map((colour, i) => ({
+  letter: 'ABCD'[i],
+  name: '',
+  colour,
+}));
 
 export const app = $state({
   devices: {} as Record<string, Device>,
@@ -18,6 +26,8 @@ export const app = $state({
   /** The show's script (null: none imported yet) and its cue marks. */
   script: null as Script | null,
   marks: [] as CueMark[],
+  /** The show's Deck Crews (A, B…: name and colour). */
+  crews: DEFAULT_CREWS as Crew[],
   scriptLive: { current: null, firedAt: 0, standby: {} } as ScriptLive,
   /** The script is shown in the main area instead of a device. */
   scriptOpen: false,
@@ -77,6 +87,7 @@ export function applyState(s: EngineState) {
   app.show = s.show ?? null;
   app.script = s.script?.script ?? null;
   app.marks = s.script?.marks ?? [];
+  app.crews = s.script?.crews?.length ? s.script.crews : DEFAULT_CREWS;
   app.scriptLive = s.script?.live ?? { current: null, firedAt: 0, standby: {} };
   checkFollower();
   const devices: Record<string, Device> = {};
@@ -129,9 +140,13 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
   show: (p: ShowInfo) => {
     app.show = p;
   },
-  script: (p: { script: Script | null; marks: CueMark[] }) => {
+  script: (p: { script: Script | null; marks: CueMark[]; crews?: Crew[] }) => {
     app.script = p.script;
     app.marks = p.marks;
+    if (p.crews?.length) app.crews = p.crews;
+  },
+  'script-crews': (p: { crews: Crew[] }) => {
+    app.crews = p.crews;
   },
   'script-marks': (p: { marks: CueMark[] }) => {
     app.marks = p.marks;
@@ -208,7 +223,7 @@ export const removeDevice = (id: string) => call('remove_device', { id });
 
 /** Ask, then remove a device. Its notes are kept. */
 export async function confirmRemoveDevice(d: Device) {
-  if (await confirmAction(`Remove ${displayName(d)} from Theater Show View? Its Stage Crew notes are kept.`, 'Remove')) {
+  if (await confirmAction(`Remove ${displayName(d)} from Theater Show View? Its Deck Crew notes are kept.`, 'Remove')) {
     if (app.editingDeviceId === d.config.id) app.editingDeviceId = null;
     await removeDevice(d.config.id);
   }
@@ -361,7 +376,7 @@ import { layout } from './layout.svelte';
 /** "Cue 5", or "Cue 5 · 1:23 in" for a timed note. */
 export const noteCue = (n: Note) =>
   n.scope === 'script'
-    ? `Crew cue ${n.cueNumber || n.cueName || '?'}`
+    ? `D${crewOf(app.marks.find((m) => m.deviceKind === 'crew' && m.cueId === n.cueId)?.crew).letter} ${n.cueNumber || n.cueName || '?'}`
     : `Cue ${n.cueNumber || '?'}${n.at ? ` · ${formatCueTime(n.at)} in` : ''}`;
 
 const cueNum = (n: string) => {
@@ -453,10 +468,10 @@ export const confirmAction = (text: string, okLabel = 'OK') =>
 
 const NOTES_FILTER = [{ name: 'Theater Show View notes', extensions: ['cuenotes'] }];
 
-/** Save a show's Stage Crew notes to a .cuenotes file. */
+/** Save a show's Deck Crew notes to a .cuenotes file. */
 export async function exportNotes(scope: Scope) {
   const path = await save({
-    title: 'Save Stage Crew notes',
+    title: 'Save Deck Crew notes',
     defaultPath: `${scope.name || 'Show'} notes.cuenotes`,
     filters: NOTES_FILTER,
   });
@@ -469,16 +484,16 @@ export async function exportNotes(scope: Scope) {
   }
 }
 
-/** Load Stage Crew notes from a .cuenotes file into a show. */
+/** Load Deck Crew notes from a .cuenotes file into a show. */
 export async function importNotes(scope: Scope) {
-  const path = await open({ title: 'Load Stage Crew notes', filters: NOTES_FILTER, multiple: false, directory: false });
+  const path = await open({ title: 'Load Deck Crew notes', filters: NOTES_FILTER, multiple: false, directory: false });
   if (!path || Array.isArray(path)) return;
   const existing = app.notes.filter((n) => n.scope === scope.id).length;
   let replace = false;
   if (existing > 0) {
     replace = await ask(
       `“${scope.name}” already has ${existing} note${existing === 1 ? '' : 's'}. Replace them with the file's notes, or add the file's notes to them?`,
-      { title: 'Load Stage Crew notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
+      { title: 'Load Deck Crew notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
     );
   }
   try {
@@ -500,7 +515,7 @@ export async function importNotes(scope: Scope) {
 /** Save every show's notes (everything this app or its server holds) to one file. */
 export async function exportAllNotes() {
   const day = new Date().toISOString().slice(0, 10);
-  const path = await save({ title: 'Save all Stage Crew notes', defaultPath: `All notes ${day}.cuenotes`, filters: NOTES_FILTER });
+  const path = await save({ title: 'Save all Deck Crew notes', defaultPath: `All notes ${day}.cuenotes`, filters: NOTES_FILTER });
   if (!path) return;
   try {
     const r = await invoke<{ notes: number; shows: number }>('export_all_notes', { path });
@@ -512,13 +527,13 @@ export async function exportAllNotes() {
 
 /** Load a file of every show's notes; each show's notes go back to that show. */
 export async function importAllNotes() {
-  const path = await open({ title: 'Load all Stage Crew notes', filters: NOTES_FILTER, multiple: false, directory: false });
+  const path = await open({ title: 'Load all Deck Crew notes', filters: NOTES_FILTER, multiple: false, directory: false });
   if (!path || Array.isArray(path)) return;
   let replace = false;
   if (app.notes.length > 0) {
     replace = await ask(
       "For each show in the file, replace that show's current notes with the file's, or add the file's notes to them? Shows not in the file are left alone.",
-      { title: 'Load all Stage Crew notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
+      { title: 'Load all Deck Crew notes', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Add' },
     );
   }
   try {
@@ -665,15 +680,28 @@ export async function finishScriptReview(script: Script): Promise<boolean> {
     return ok;
   }
   const hadMarks = app.marks.length;
-  const r = await call<{ kept: number; dropped: string[] }>('import_script', { script });
+  const r = await call<{ kept: number; dropped: string[]; tags?: TagsPlaced }>('import_script', { script });
   if (!r) return false;
   app.scriptReview = null;
   app.scriptOpen = true;
+  const lines: string[] = [];
   if (hadMarks) {
-    const lines = [`${r.kept} of ${hadMarks} cue mark${hadMarks === 1 ? '' : 's'} found their lines in the new script.`];
+    lines.push(`${r.kept} of ${hadMarks} cue mark${hadMarks === 1 ? '' : 's'} found their lines in the new script.`);
     if (r.dropped.length) lines.push(`Not placed (their lines aren't in this script): cues ${r.dropped.join(', ')}.`);
-    await message(lines.join('\n\n'), { title: 'Import a script' });
   }
+  const t = r.tags;
+  if (t && t.linked + t.crew + t.unlinked.length + t.skipped > 0) {
+    const n = (k: number, one: string, many = one + 's') => `${k} ${k === 1 ? one : many}`;
+    const placed = [t.linked && n(t.linked, 'device cue'), t.crew && n(t.crew, 'Deck Crew cue'), t.notes && n(t.notes, 'note')].filter(Boolean);
+    if (placed.length) lines.push(`From the cue tags in the file: ${placed.join(', ')} placed.`);
+    if (t.unlinked.length)
+      lines.push(
+        `Not linked yet (their device isn't connected, or has no such cue): ${t.unlinked.join(' ')}. They're in the script, dimmed; click one to link it to its cue, and its note goes with it.`,
+      );
+    if (t.skipped) lines.push(`${n(t.skipped, 'tag')} already in the script, left as they were.`);
+    if (t.dropped.length) lines.push(`Left out (their lines were deleted while checking the script): ${t.dropped.join(' ')}.`);
+  }
+  if (lines.length) await message(lines.join('\n\n'), { title: 'Import a script' });
   return true;
 }
 
@@ -683,11 +711,28 @@ export async function removeScript() {
 }
 
 export const saveCueMark = (mark: CueMark) => call<CueMark>('save_cue_mark', { mark });
+export const saveCrews = (crews: Crew[]) => call<Crew[]>('save_crews', { crews });
+
+/** What became of an imported script's cue tags. */
+interface TagsPlaced {
+  linked: number;
+  crew: number;
+  notes: number;
+  unlinked: string[];
+  skipped: number;
+  dropped: string[];
+}
+
+/** A Deck Crew by letter (crew cues from before crews existed are crew A's). */
+export const crewOf = (letter: string | undefined): Crew =>
+  app.crews.find((c) => c.letter === (letter || 'A')) ?? { letter: letter || 'A', name: '', colour: '#888888' };
+/** "Deck Crew A · SL deck" */
+export const crewTitle = (c: Crew) => `Deck Crew ${c.letter}${c.name ? ` · ${c.name}` : ''}`;
 export const deleteCueMark = (id: string) => call('delete_cue_mark', { id });
 
 /** How the book usually calls a device's cues. */
-export const DEFAULT_CUE_LABEL: Record<string, string> = { eos: 'LX', qlab: 'SQ', theatremix: 'MX', crew: 'Crew' };
-/** The show Stage Crew cues in the script belong to (they have no device). */
+export const DEFAULT_CUE_LABEL: Record<string, string> = { eos: 'LX', qlab: 'SQ', theatremix: 'TM', crew: 'D' };
+/** The show Deck Crew cues in the script belong to (they have no device). */
 export const CREW_SCOPE = 'script';
 export const markText = (m: CueMark) => `${m.label || DEFAULT_CUE_LABEL[m.deviceKind] || 'Q'} ${m.cueNumber}`.trim();
 

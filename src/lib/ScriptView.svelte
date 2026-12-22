@@ -15,6 +15,7 @@
   import type { CueMark } from './types';
   import ScriptText from './ScriptText.svelte';
   import MarkEditor from './MarkEditor.svelte';
+  import DeckCrews from './DeckCrews.svelte';
 
   const FOLLOW_KEY = 'cueview.scriptFollow';
   let follow = $state(localStorage.getItem(FOLLOW_KEY) !== 'off');
@@ -33,6 +34,7 @@
   let find = $state('');
   let flash = $state<number | null>(null);
   let editor = $state<{ draft: CueMark; x: number; y: number } | null>(null);
+  let crewsOpen = $state(false);
   /** A mark waiting for its new place. */
   let moving = $state<CueMark | null>(null);
 
@@ -98,9 +100,9 @@
       <span class="dim">{script.source}{app.marks.length ? ` · ${app.marks.length} cue${app.marks.length === 1 ? '' : 's'} marked` : ''}</span>
     {/if}
   </div>
-  <button onclick={() => (app.stageMode = true)} title="Full-screen view for the stage crew (⇧⌘F)">Stage view</button>
+  <button onclick={() => (app.stageMode = true)} title="Full-screen view for the deck crew (⇧⌘F)">Stage view</button>
   {#if device}
-    <button class:on={layout.notesVisible} title="Show or hide Stage Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
+    <button class:on={layout.notesVisible} title="Show or hide Deck Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
   {/if}
   {#if canImportScript()}
     {#if script}<button onclick={editScript} title="Correct speakers, line types and text">Edit script…</button>{/if}
@@ -137,7 +139,7 @@
       </button>
     {/if}
     {#if canEdit() && !app.status?.demo}
-      <button class:primary={marking} onclick={() => ((marking = !marking), (moving = null))} title="Click a word to place a cue there; click a cue to change it">
+      <button class:primary={marking} onclick={() => ((marking = !marking), (moving = null))} title="Click a word to place a Deck Crew note or cue there; click a cue to change it">
         {marking ? 'Done marking' : 'Mark cues'}
       </button>
     {/if}
@@ -145,7 +147,10 @@
   {#if moving}
     <div class="banner">Click where {moving.label} {moving.cueNumber} goes. <button onclick={() => (moving = null)}>Cancel</button></div>
   {:else if marking}
-    <div class="banner hint">Click a word to place a cue before it. Click a cue to change, move or remove it.</div>
+    <div class="banner hint">
+      Click a word to place a Deck Crew note or cue before it. Click a cue to change, move or remove it.
+      <button onclick={() => (crewsOpen = true)} title="Names and colours of the crews who take Deck Crew cues">Deck Crews…</button>
+    </div>
   {:else if following}
     <div class="banner follow">
       You're following the script: {keyName(followKeys.next)} next line, {keyName(followKeys.back)} back, or tap a line. Every app shows this line.
@@ -187,6 +192,8 @@
     {/if}
   </div>
 {/if}
+
+{#if crewsOpen}<DeckCrews onclose={() => (crewsOpen = false)} />{/if}
 
 {#if editor}
   {#key editor}

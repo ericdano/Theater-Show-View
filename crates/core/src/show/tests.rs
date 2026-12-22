@@ -159,7 +159,7 @@ fn show_files_carry_the_script_and_its_marks() {
     let dir = temp("script");
     let mut c = Content::default();
     let block = Block { id: 1, kind: BlockKind::Dialogue, speaker: Some("Otto".into()), text: "Sorry.".into(), page: 0, parallel: None, column: 0, number: None };
-    c.script = Some(Script { title: "Midnight".into(), source: "x.pdf".into(), blocks: vec![block] });
+    c.script = Some(Script { title: "Midnight".into(), source: "x.pdf".into(), blocks: vec![block], tags: Vec::new() });
     c.marks = vec![CueMark { id: "m".into(), block_id: 1, scope: "W".into(), cue_id: "c1".into(), ..CueMark::default() }];
     let file = dir.join("S.theatershow");
     write(&file, c.clone(), false).unwrap();

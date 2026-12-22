@@ -1,7 +1,7 @@
 <!--
   TheatreMix in the main window. TheatreMix only reports cues as they fire, so
   this shows the cue that fired last, a list of what fired this session, and a
-  way to add a Stage Crew note at any cue number (fired yet or not).
+  way to add a Deck Crew note at any cue number (fired yet or not).
 -->
 <script lang="ts">
   import { ago, app, canEdit, CUE_COLOURS, currentScope, editNoteForCue } from './store.svelte';
@@ -54,7 +54,7 @@
         <span class="num">{live.current.number}</span>
         <span class="text">{live.current.text || ''}</span>
         {#if canEdit()}
-          <button class="note-btn" class:has={noted.has(live.current.number)} title={noted.has(live.current.number) ? 'Edit Stage Crew note' : 'Add a Stage Crew note starting at this cue'} onclick={() => live?.current && note(live.current)}>
+          <button class="note-btn" class:has={noted.has(live.current.number)} title={noted.has(live.current.number) ? 'Edit Deck Crew note' : 'Add a Deck Crew note starting at this cue'} onclick={() => live?.current && note(live.current)}>
             {noted.has(live.current.number) ? '◆' : '◇'}
           </button>
         {/if}
@@ -69,7 +69,7 @@
 
   {#if canEdit() && scope}
     <form class="add" onsubmit={addAt}>
-      <label>Add a Stage Crew note at cue <input bind:value={cueNumber} placeholder="e.g. 14" size="6" inputmode="decimal" /></label>
+      <label>Add a Deck Crew note at cue <input bind:value={cueNumber} placeholder="e.g. 14" size="6" inputmode="decimal" /></label>
       <button type="submit" disabled={!cueNumber.trim()}>Add note…</button>
       <span class="dim small">Any cue number works, even one that hasn't fired yet.</span>
     </form>
@@ -86,7 +86,7 @@
             <td class="num">{c.number}</td>
             <td class="text">{c.text}</td>
             <td class="n">
-              <button class="note-btn" class:has={noted.has(c.number)} disabled={!canEdit()} title={noted.has(c.number) ? 'Edit Stage Crew note' : 'Add a Stage Crew note starting at this cue'} onclick={() => note(c)}>
+              <button class="note-btn" class:has={noted.has(c.number)} disabled={!canEdit()} title={noted.has(c.number) ? 'Edit Deck Crew note' : 'Add a Deck Crew note starting at this cue'} onclick={() => note(c)}>
                 {noted.has(c.number) ? '◆' : '◇'}
               </button>
             </td>

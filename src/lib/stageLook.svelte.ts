@@ -16,7 +16,7 @@ export interface Colours {
   accent: string;
   /** Background of a running cue. */
   running: string;
-  /** Stage Crew note text. */
+  /** Deck Crew note text. */
   note: string;
 }
 

@@ -5,7 +5,7 @@
 //! expiry) it sends `/cuefired {number} {text} [colour]` whenever a cue fires.
 //! It does not report its cue list, the next cue, or which cue is current, so
 //! Theater Show View shows the cues it has seen fire, most recent first, and the cue
-//! that fired last. Cues are identified by number, so Stage Crew notes can be
+//! that fired last. Cues are identified by number, so Deck Crew notes can be
 //! attached to any cue number, seen or not.
 //!
 //! TheatreMix notifies at most five subscribers. A Theater Show View server uses one and

@@ -264,6 +264,22 @@ mod files {
         assert_eq!(summary(&s), EXPECTED);
     }
 
+    /// The example with cue tags typed in (docs/examples/example-script-cue-tags.docx).
+    #[test]
+    fn example_with_cue_tags() {
+        let path = format!("{}/../../docs/examples/example-script-cue-tags.docx", env!("CARGO_MANIFEST_DIR"));
+        let s = import("example-script-cue-tags.docx", std::fs::read(path).unwrap()).unwrap();
+        let tags: Vec<String> = s.tags.iter().map(|t| format!("{} {}", t.label, t.number)).collect();
+        assert_eq!(tags, ["LX 1", "SQ 1", "LX 2", "SQ 2", "DA 1", "DB 1", "LX 3", "VX 1"]);
+        assert!(s.blocks.iter().all(|b| !b.text.contains('{')), "no tag left in the text");
+        let otto = s.blocks.iter().find(|b| b.text.starts_with("It might,")).unwrap();
+        assert_eq!(otto.speaker.as_deref(), Some("Otto"));
+        assert!(s.tags[3].standby && s.tags[3].title == "Tray crash");
+        // The text reads as the untagged example does.
+        let plain = example("docx");
+        assert_eq!(s.blocks.len(), plain.blocks.len());
+    }
+
     #[test]
     fn rejects_other_files() {
         assert!(import("notes.txt", b"hello".to_vec()).is_err());
@@ -292,4 +308,33 @@ mod files {
             std::fs::write(out, serde_json::to_string_pretty(&s).unwrap()).unwrap();
         }
     }
+}
+
+/// Cue tags typed into a script survive the parser where people put them.
+#[test]
+fn cue_tags_through_the_parser() {
+    let mut s = parse(vec![
+        line(vec![b("SCENE 1")]),
+        line(vec![b("AMOS: "), plain("She lied to me. {LX 12} She told me.")]),
+        line(vec![b("ROXIE: "), plain("{SQ 4 standby: Slap | Mic off} Fred Casely?")]),
+        line(vec![i("{DA 3: Scene change | Bring out the tables}")]),
+        line(vec![plain("{DB 1: Fly out}")]),
+        line(vec![i("(The wagon rolls off.)")]),
+        line(vec![b("AMOS: "), plain("Gone.")]),
+    ]);
+    let tags = tags::take(&mut s);
+    let lines: Vec<String> = s.blocks.iter().map(|b| format!("{:?} {} {}", b.kind, b.speaker.as_deref().unwrap_or("-"), b.text)).collect();
+    assert_eq!(
+        lines,
+        [
+            "Scene - SCENE 1",
+            "Dialogue AMOS She lied to me. She told me.",
+            "Dialogue ROXIE Fred Casely?",
+            "Direction - (The wagon rolls off.)",
+            "Dialogue AMOS Gone.",
+        ]
+    );
+    let at: Vec<(String, u32)> = tags.iter().map(|t| (format!("{} {}", t.label, t.number), t.at)).collect();
+    assert_eq!(at, [("LX 12".to_string(), 16), ("SQ 4".into(), 0), ("DA 3".into(), 0), ("DB 1".into(), 0)]);
+    assert_eq!(tags[2].block_id, s.blocks[3].id, "tag-only lines go with the next line");
 }

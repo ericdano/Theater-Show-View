@@ -304,6 +304,33 @@ export interface Script {
   title: string;
   source: string;
   blocks: ScriptBlock[];
+  /** Cue tags typed into the file ({LX 12}, {DA 3: …}), taken out of the text; placed as cues on import. */
+  tags?: ScriptTag[];
+}
+
+/** A cue tag found in an imported script file. */
+export interface ScriptTag {
+  blockId: number;
+  at: number;
+  /** LX, SQ, VX, TM, DA, DB… */
+  label: string;
+  kind: DeviceKind | 'crew';
+  /** A Deck Crew cue's crew letter. */
+  crew?: string;
+  number: string;
+  title?: string;
+  body?: string;
+  standby?: boolean;
+  /** As written. */
+  text: string;
+}
+
+/** One of the show's Deck Crews. */
+export interface Crew {
+  letter: string;
+  name: string;
+  /** #rrggbb */
+  colour: string;
 }
 
 /** A device cue placed in the script. */
@@ -317,10 +344,14 @@ export interface CueMark {
   cueId: string;
   cueNumber: string;
   cueName: string;
-  /** 'crew': a Stage Crew cue with no device (scope 'script', cue id = the mark's id). */
+  /** 'crew': a Deck Crew cue with no device (scope 'script', cue id = the mark's id). */
   deviceKind: DeviceKind | 'crew' | '';
   /** What the book calls it: LX, SQ, Fly… */
   label: string;
+  /** A Deck Crew cue's crew (letter). */
+  crew?: string;
+  /** A note waiting for an unlinked cue (placed from a tag): it goes on the device's cue once linked. */
+  note?: { title: string; body: string; standby: boolean } | null;
   updatedAt?: number;
 }
 
@@ -334,13 +365,14 @@ export interface ScriptLive {
   follower?: { holder: string; name: string; since: number } | null;
   /** The line (block id) the show is on: moved by the follower and by marked cues firing. */
   line?: number | null;
-  /** The Stage Crew cue (mark id) the show has reached. */
+  /** The Deck Crew cue (mark id) the show has reached. */
   crew?: string | null;
 }
 
 export interface ScriptState {
   script: Script | null;
   marks: CueMark[];
+  crews?: Crew[];
   live: ScriptLive;
 }
 

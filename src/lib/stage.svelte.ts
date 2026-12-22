@@ -1,5 +1,5 @@
 // Stage view board: panels crew arrange for themselves. Device panels show
-// cues only; Stage Crew notes from every device are gathered in the notes
+// cues only; Deck Crew notes from every device are gathered in the notes
 // panel; camera panels show live video. Panels sit on a COLS x ROWS grid (positions in grid units,
 // so the board scales with the window). Saved on this device; a board can
 // also be saved on the server by name, for TV screens (see `boardLayout`).
@@ -14,8 +14,8 @@ export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDev
   { kind: 'cues', label: 'Cue list', hint: 'The cue list, following the cue on standby' },
   {
     kind: 'crewnotes',
-    label: 'Stage Crew notes',
-    hint: 'Stage Crew notes from every device in one place: the note in effect and the next one',
+    label: 'Deck Crew notes',
+    hint: 'Deck Crew notes from every device in one place: the note in effect and the next one',
     allDevices: true,
   },
   { kind: 'camera', label: 'Camera', hint: 'Live video from a camera', camera: true },
@@ -43,8 +43,10 @@ export interface Panel {
   z?: number;
   /** Crew notes panels: devices shown; absent = every device, including ones added later. */
   include?: string[];
-  /** Crew notes panels: leave out the script's Stage Crew cues. */
+  /** Crew notes panels: leave out the script's Deck Crew cues. */
   hideCrewCues?: boolean;
+  /** Crew notes panels: the Deck Crews shown (letters); absent = every crew. */
+  crews?: string[];
   /** Crew notes panels: 'now' = current and next note per device; 'all' = every note. */
   notesMode?: 'now' | 'all';
   /** "Now & next" panels: how many cues to list under Up next, the standby cue included. */
@@ -183,7 +185,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 /** Rows the notes panel takes in the default layout. */
 const NOTES_ROWS = 10;
 
-/** A "Now & next" panel per device side by side across the top, Stage Crew notes across the bottom. */
+/** A "Now & next" panel per device side by side across the top, Deck Crew notes across the bottom. */
 export function defaultPanels(devices: Device[]): Panel[] {
   const n = Math.max(1, devices.length);
   const w = Math.max(MIN_W, Math.floor(COLS / n));

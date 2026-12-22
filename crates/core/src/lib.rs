@@ -3,7 +3,7 @@
 //! * [`device`]: one connection task per show device, with heartbeat and reconnects.
 //! * [`qlab`], [`eos`]: protocol logic.
 //! * [`discovery`]: Bonjour + subnet sweep.
-//! * [`notes`]: Stage Crew notes bound to cues.
+//! * [`notes`]: Deck Crew notes bound to cues.
 //! * [`server`]: shares a [`Core`] with Theater Show View apps over the network.
 //! * [`client`]: connects an app to a server instead of to devices.
 //! * [`demo`]: a simulated QLab and Eos running a show, for trying the app.
@@ -162,6 +162,8 @@ pub enum Request {
     ClearScript,
     /// Add a cue mark (empty id) or change one.
     SaveCueMark { mark: script::store::CueMark },
+    /// Change the show's Deck Crews (letter, name, colour).
+    SaveCrews { crews: Vec<script::store::Crew> },
     DeleteCueMark { id: String },
     /// Become the script follower: the one app moving through the script line
     /// by line (view-only apps too). Refused while another app follows, unless `take_over`.
@@ -309,6 +311,7 @@ impl Core {
         show::Content {
             script: script.script,
             marks: script.marks,
+            crews: script.crews,
             devices: self.devices.configs(),
             cameras: self.cameras.configs(),
             boards: self.boards.snapshot(),
@@ -370,6 +373,49 @@ impl Core {
         self.devices.shutdown();
         self.discovery.stop();
         self.cameras.shutdown();
+    }
+
+    /// The device cue a script's cue tag names (`{LX 12}`, `{SQ 4}`, `{TM 14}`),
+    /// in a connected device of its kind: by cue number (an Eos number may
+    /// carry its list, 1/12). TheatreMix cues are known by number alone.
+    pub fn find_tagged_cue(&self, t: &script::tags::Tag) -> Option<script::store::Found> {
+        let want = t.number.trim();
+        let matches = |num: &str| num == want || num.rsplit_once('/').is_some_and(|(_, n)| n == want);
+        for d in self.devices.snapshots() {
+            let st = &d.structure;
+            if st["kind"] != t.kind.as_str() {
+                continue;
+            }
+            let str_of = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let mut scopes: Vec<(String, String, &Value)> = Vec::new();
+            match t.kind.as_str() {
+                "qlab" => {
+                    for w in st["workspaces"].as_array().into_iter().flatten() {
+                        scopes.push((str_of(&w["id"]), str_of(&w["name"]), &w["lists"]));
+                    }
+                }
+                _ => scopes.push((str_of(&st["scope"]), str_of(&st["show"]), &st["lists"])),
+            }
+            for (scope, name, lists) in scopes {
+                if scope.is_empty() {
+                    continue;
+                }
+                if t.kind == "theatremix" {
+                    if want.parse::<f64>().is_ok() {
+                        return Some((scope, name, want.into(), want.into(), String::new()));
+                    }
+                    continue;
+                }
+                for l in lists.as_array().into_iter().flatten() {
+                    for c in l["cues"].as_array().into_iter().flatten() {
+                        if matches(c["number"].as_str().unwrap_or_default()) {
+                            return Some((scope, name, str_of(&c["id"]), str_of(&c["number"]), str_of(&c["name"])));
+                        }
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// (id, number, name) of every cue in a show, from the devices' current cue lists.
@@ -507,9 +553,16 @@ impl Core {
                 self.boards.save(&name, layout).and_then(|b| serde_json::to_value(b).map_err(|e| e.to_string()))
             }
             Request::RemoveBoard { name } => self.boards.remove(&name).and_then(ok),
-            Request::ImportScript { script } => {
-                self.script.import(script).and_then(|p| serde_json::to_value(p).map_err(|e| e.to_string()))
+            Request::ImportScript { mut script } => {
+                // Cue tags typed into the file become marks once the script is in.
+                let tags = std::mem::take(&mut script.tags);
+                let placed = self.script.import(script)?;
+                let tagged = self.script.place_tags(&tags, |t| self.find_tagged_cue(t));
+                let mut out = serde_json::to_value(placed).map_err(|e| e.to_string())?;
+                out["tags"] = serde_json::to_value(tagged).map_err(|e| e.to_string())?;
+                Ok(out)
             }
+            Request::SaveCrews { crews } => self.script.save_crews(crews).and_then(|c| serde_json::to_value(c).map_err(|e| e.to_string())),
             Request::UpdateScript { script } => self.script.update(script).and_then(ok),
             Request::ClearScript => {
                 self.script.clear();

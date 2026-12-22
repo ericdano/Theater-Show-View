@@ -1,4 +1,4 @@
-// Times into a cue, for timed Stage Crew notes. No app state here, so the CSV
+// Times into a cue, for timed Deck Crew notes. No app state here, so the CSV
 // reader (and its tests) can use it on their own.
 
 /**

@@ -107,6 +107,15 @@ is taken as continuing the right-hand speaker.
 - **Styles count.** Bold, italics and centring set by a paragraph style work the
   same as formatting applied by hand.
 
+## Cue tags
+
+Cues and Deck Crew notes can be typed into the script before it's imported,
+in curly braces where each cue is called: `{LX 12}` (lightboard), `{SQ 4}`
+(QLab), `{VX 2}` (QLab video), `{TM 14}` (TheatreMix), `{DA 3}` (Deck Crew A's
+cue 3). A note follows a colon: `{DA 3: Scene change | Bring out the tables}`.
+Put tags after the speaker's name. The README's Cue tags section has the
+details.
+
 ## After import
 
 Theater Show View shows what it found: acts, scenes, songs, characters, and any

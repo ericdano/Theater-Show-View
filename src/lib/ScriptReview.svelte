@@ -115,7 +115,14 @@
           <div><b>{(counts.dialogue ?? 0) + (counts.lyric ?? 0)}</b> speeches</div>
           <div><b>{counts.direction ?? 0}</b> directions</div>
           <div><b>{counts.transition ?? 0}</b> transitions</div>
+          {#if script.tags?.length}<div><b>{script.tags.length}</b> cue tags</div>{/if}
         </div>
+        {#if importing && script.tags?.length}
+          <p class="note small">
+            Cue tags in the file ({[...new Set(script.tags.map((t) => t.label))].join(', ')}) are placed as cues when you import:
+            device cues are linked by number where their device is connected, Deck Crew cues ({'{'}DA 3{'}'}…) go to their crew.
+          </p>
+        {/if}
         {#if songs.missing.length || songs.repeated.length}
           <p class="warn small">
             {#if songs.missing.length}No song numbered {songs.missing.join(', ')}. {/if}

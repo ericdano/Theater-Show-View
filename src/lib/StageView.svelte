@@ -1,6 +1,6 @@
 <!--
-  Full-screen view for the stage crew: a board of panels, each showing one
-  device ("Now & next", "Cue list"), the Stage Crew notes of every device, or
+  Full-screen view for the deck crew: a board of panels, each showing one
+  device ("Now & next", "Cue list"), the Deck Crew notes of every device, or
   live video from a camera.
   In Arrange mode, panels can be moved (drag the title bar), resized (drag an
   edge or the corner), added and removed. Display sets colours and text size.
@@ -9,7 +9,7 @@
   see Kiosk.svelte), which show it with `kiosk` set: no controls, nothing saved.
 -->
 <script lang="ts">
-  import { app, cameraName, canEdit, confirmAction, currentScope, displayName, removeServerBoard, saveServerBoard } from './store.svelte';
+  import { app, cameraName, canEdit, confirmAction, crewTitle, currentScope, displayName, removeServerBoard, saveServerBoard } from './store.svelte';
   import {
     COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, isScript, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
     parseBoardLayout, raise, removePanel, resetBoard, saveBoard, useBoardLayout, type Panel, type PanelKind,
@@ -249,6 +249,16 @@
     p.include = all.every((i) => cur.has(i)) ? undefined : [...cur];
   }
 
+  /** Notes panel Deck Crew choice: absent `crews` means every crew; none = hide the script's crew cues. */
+  function toggleCrew(p: Panel, letter: string, on: boolean) {
+    const all = app.crews.map((c) => c.letter);
+    const cur = new Set(p.hideCrewCues ? [] : (p.crews ?? all));
+    if (on) cur.add(letter);
+    else cur.delete(letter);
+    p.hideCrewCues = cur.size === 0 || undefined;
+    p.crews = cur.size === 0 || all.every((l) => cur.has(l)) ? undefined : all.filter((l) => cur.has(l));
+  }
+
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
   /** Drag a panel's title bar (move) or corner (size), snapping to the grid. */
@@ -328,7 +338,7 @@
         <summary class="btn">＋ Add panel</summary>
         <div class="menubody addmenu">
           <button onclick={() => add('crewnotes')}>
-            <strong>Stage Crew notes</strong><span class="dim">Notes from every device</span>
+            <strong>Deck Crew notes</strong><span class="dim">Notes from every device</span>
           </button>
           {#each devices as d (d.config.id)}
             <div class="mdev">{displayName(d)}{onBoard(d.config.id) ? '' : ' · not on the board'}</div>
@@ -436,7 +446,7 @@
         style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
         style:height={narrow ? stackHeight(p) : `${(p.h / ROWS) * 100}%`}
         class:campanel={camPanel}
-        aria-label={all ? 'Stage Crew notes' : scriptPanel ? 'Script' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
+        aria-label={all ? 'Deck Crew notes' : scriptPanel ? 'Script' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
         <div
@@ -447,7 +457,7 @@
           title={board.arranging ? 'Drag to move; arrow keys move, Shift+arrows resize' : ''}
         >
           {#if all}
-            <span class="pname">Stage Crew notes{p.include ? ` · ${p.include.length} of ${devices.length} devices` : ''}</span>
+            <span class="pname">Deck Crew notes{p.include ? ` · ${p.include.length} of ${devices.length} devices` : ''}</span>
           {:else if scriptPanel}
             <span class="pname">{app.script?.title || 'Script'}</span>
           {:else if camPanel}
@@ -492,10 +502,12 @@
                     </label>
                   {/each}
                   {#if app.marks.some((m) => m.deviceKind === 'crew')}
-                    <label>
-                      <input type="checkbox" checked={!p.hideCrewCues} onchange={(e) => (p.hideCrewCues = !e.currentTarget.checked || undefined)} />
-                      Script: Stage Crew cues
-                    </label>
+                    {#each app.crews as c (c.letter)}
+                      <label>
+                        <input type="checkbox" checked={!p.hideCrewCues && (!p.crews || p.crews.includes(c.letter))} onchange={(e) => toggleCrew(p, c.letter, e.currentTarget.checked)} />
+                        <span class="crewdot" style:background={c.colour}></span>{crewTitle(c)}
+                      </label>
+                    {/each}
                   {/if}
                 </div>
               </details>
@@ -613,6 +625,7 @@
   .pick summary { cursor: pointer; padding: 3px 8px; border: 1px solid #3a3a3e; border-radius: 6px; background: var(--bg3); list-style: none; }
   .pickmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; background: #1b1b1f; border: 1px solid #3a3a3e; border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; min-width: 180px; }
   .pickmenu label { display: flex; gap: 8px; align-items: center; white-space: nowrap; color: var(--text); font-size: 14px; }
+  .crewdot { width: 10px; height: 10px; border-radius: 50%; flex: none; margin-right: -2px; }
   .board { position: relative; flex: 1; min-height: 0; margin: 0 4px 4px; color: var(--text); }
   .board.arranging {
     background-image:

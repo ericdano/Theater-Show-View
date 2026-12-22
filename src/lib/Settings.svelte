@@ -72,7 +72,7 @@
       {/if}
       <label class="radio">
         <input type="radio" bind:group={s.mode} value="demo" />
-        <span><b>Demo show</b><br /><span class="dim">A simulated QLab and Eos running a short show, with Stage Crew notes. Uses no network; nothing is saved.</span></span>
+        <span><b>Demo show</b><br /><span class="dim">A simulated QLab and Eos running a short show, with Deck Crew notes. Uses no network; nothing is saved.</span></span>
       </label>
     </fieldset>
 
@@ -143,7 +143,7 @@
 
     {#if !status?.clientOnly && !status?.demo && (status?.settings.mode === 'standalone' || status?.remote?.state === 'live')}
       <fieldset>
-        <legend>Stage Crew notes</legend>
+        <legend>Deck Crew notes</legend>
         <p class="small">
           {status?.settings.mode === 'client' ? 'The server' : 'This computer'} holds every note, including those added from iPads and iPhones:
           {app.notes.length} note{app.notes.length === 1 ? '' : 's'} for {noteShows} show{noteShows === 1 ? '' : 's'}.

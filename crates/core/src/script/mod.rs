@@ -11,6 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod store;
+pub mod tags;
 
 #[cfg(feature = "script-import")]
 mod docx;
@@ -25,6 +26,10 @@ pub struct Script {
     /// The file it was imported from.
     pub source: String,
     pub blocks: Vec<Block>,
+    /// Cue tags typed into the file (`{LX 12}`, `{DA 3: …}`), taken out of the
+    /// text on import and placed as cue marks when the script is saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<tags::Tag>,
 }
 
 /// One paragraph of the script.
@@ -154,6 +159,7 @@ pub fn import(file_name: &str, bytes: Vec<u8>) -> Result<Script, String> {
     };
     let mut script = parse(items);
     script.source = file_name.to_string();
+    script.tags = tags::take(&mut script);
     if script.blocks.iter().all(|b| b.kind == BlockKind::Title) {
         return Err(if lower.ends_with(".pdf") {
             "no script text found; if this PDF is a scan, ask for the original file".into()
@@ -515,7 +521,7 @@ pub(crate) fn parse(items: Vec<Item>) -> Script {
     }
     p.flush();
     let title = p.blocks.iter().find(|b| b.kind == BlockKind::Title).map(|b| b.text.lines().next().unwrap_or("").to_string()).unwrap_or_default();
-    Script { title, source: String::new(), blocks: p.blocks }
+    Script { title, source: String::new(), blocks: p.blocks, tags: Vec::new() }
 }
 
 #[cfg(test)]

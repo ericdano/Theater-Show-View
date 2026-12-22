@@ -18,11 +18,11 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **Cameras**: live video from RTSP cameras (H.264), or from USB webcams plugged into the server computer (Mac or Windows), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
 - **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
 - **Script**: import the script (PDF or Word) on the computer, mark it with QLab, Eos and TheatreMix cues, and it follows the show as cues fire, or as one app follows it line by line. See [Script](#script).
-- **Menus and text size**: on Mac and Windows, the File menu has New, Open, Save and Save As for shows and Import Script; the View menu goes to the script, Stage view and Stage Crew notes, follows the script, and makes text bigger or smaller (⌘+ and ⌘−, Ctrl on Windows). Text size is also in Settings ▸ On this device, on every app, including the iPad.
-- **Show files**: everything for one show (devices, cameras, TV screen boards, Stage Crew notes, and the script with its cues) in one `.theatershow` file to keep, back up, or open on another computer. See [Show files](#show-files).
+- **Menus and text size**: on Mac and Windows, the File menu has New, Open, Save and Save As for shows and Import Script; the View menu goes to the script, Stage view and Deck Crew notes, follows the script, and makes text bigger or smaller (⌘+ and ⌘−, Ctrl on Windows). Text size is also in Settings ▸ On this device, on every app, including the iPad.
+- **Show files**: everything for one show (devices, cameras, TV screen boards, Deck Crew notes, and the script with its cues) in one `.theatershow` file to keep, back up, or open on another computer. See [Show files](#show-files).
 - **Connections that recover on their own.** Each device has its own connection with a heartbeat. If the device drops or stops answering, Theater Show View notices, shows why, and keeps retrying. The wait between tries starts at 0.5 s and grows to at most 10 s.
 - **Discovery when you ask for it**: *Scan for devices* listens for QLab's Bonjour announcements and sweeps each local subnet for QLab (TCP 53000), Eos (TCP 3037) and TheatreMix (UDP 32000). Nothing scans in the background. Link-local 169.254.x.x networks are included.
-- **Stage Crew notes**: notes attached to cues (see below), or to Stage Crew cues in the script that no device runs (a scene shift, a fly cue), with a full-screen *Stage view* for crew.
+- **Deck Crew notes**: notes attached to cues (see below), or to Deck Crew cues in the script that no device runs (a scene shift, a fly cue), with a full-screen *Stage view* for crew.
   - **Timed notes (QLab)**: a note can go up a set time into its cue (say 1:23 into a song). While the cue runs, the timed note is *Up next* with a countdown; when QLab's elapsed time passes it, it goes up. Several notes can share a cue.
   - **Load from CSV** (Mac and Windows): one note per row, `App type, Cue number, Time into the cue, Note`, e.g. `QLab,5,1:23,Fly in the drop` or `EOS,10,,Curtain needs to go fast!`. App type is QLab, EOS (or ETC, Ion, Gio) or TheatreMix; the time is for QLab and may be blank; a header row is fine. Cues are matched by number (Eos `1/10` names the list), and a preview shows what matched before anything loads. See [docs/stage-crew-notes-example.csv](docs/stage-crew-notes-example.csv).
 - **Stage view**: a board of panels crew arrange for themselves. Notes are kept in one place:
@@ -30,11 +30,11 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
   - **Cue list** (one per device): read-only, following the cue on standby.
   - **Camera**: live video from one camera. The picture keeps its shape, fitted inside the panel; *Fit* (in Arrange) sizes the panel to the picture.
   - **Script**: the show's script, kept at the last cue that fired (offered once there is a script).
-  - **Stage Crew notes**: the notes of every device together, and of the script's Stage Crew cues. *Now & next* shows a card per device, plus one for the Stage Crew cues, with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later) and whether it shows the Stage Crew cues.
+  - **Deck Crew notes**: the notes of every device together, and of the script's Deck Crew cues. *Now & next* shows a card per device, plus one for the Deck Crew cues, with the note in effect and the next note (flagged *Get ready* when crew must act before the GO); *Every note* lists them all, grouped by show. In Arrange mode, choose which devices it covers (all by default, including ones added later) and whether it shows the Deck Crew cues.
 
   On a phone, panels stack full width in one scrolling column (Arrange moves them with ↑ ↓), and the device list opens over the page from the » button on the slim strip at the left.
 
-  Press **Arrange** to move panels (drag the title bar, or arrow keys), resize them (drag the right edge, the bottom edge or the ◢ corner, or Shift+arrows), add and remove them, or switch what a panel shows. Text scales with each panel. The arrangement is saved on each crew device. Until someone arranges it, there's a Now & next panel per device across the top and Stage Crew notes across the bottom.
+  Press **Arrange** to move panels (drag the title bar, or arrow keys), resize them (drag the right edge, the bottom edge or the ◢ corner, or Shift+arrows), add and remove them, or switch what a panel shows. Text scales with each panel. The arrangement is saved on each crew device. Until someone arranges it, there's a Now & next panel per device across the top and Deck Crew notes across the bottom.
 
 ## Theater Show View server
 
@@ -78,7 +78,7 @@ Traffic is not encrypted, so use it on show networks you control.
 
 ## Show files
 
-A show file (`.theatershow`) holds everything for one show: the devices (with their groups and settings), the cameras, the TV screen boards, every Stage Crew note, and the script with its cues.
+A show file (`.theatershow`) holds everything for one show: the devices (with their groups and settings), the cameras, the TV screen boards, every Deck Crew note, and the script with its cues.
 
 - **On a Mac or Windows computer running the show**, use the **Show** box at the top of the device list: **New Show…**, **Open Show…** (⌘O), **Save Show** (⌘S) and **Save Show As…** (⇧⌘S). On Windows, use Ctrl. A dot after the show's name means there are changes not saved to the file yet.
 - **Nothing is lost if you forget to save.** Every change is also kept on the computer as it happens, and the app opens where it left off. The show file is the copy you keep.
@@ -94,15 +94,16 @@ Import the show's script and mark it with cues, and the script follows the show:
 - **Import** (Mac or Windows computer running the show): **Script** in the device list, then **Import a script…**. PDF and Word (.docx) files work; a scanned PDF (pictures of pages) doesn't. The script is read into lines (scene and song headings, speeches with their speaker, lyrics, stage directions), not shown as pages.
 - **Check the script** opens before anything is saved. Fix the title, rename speakers (giving one the name of another merges them), change a line's type, speaker or text, or delete a line. Missing or repeated song numbers are flagged. **Edit script…** reopens it later.
 - **Import again…** brings in a corrected script. Cues move to the same lines in the new one; any whose line is gone are listed.
-- **Mark cues** (the computer, or an app with the edit passcode, such as the stage manager's iPad): click a word to place a cue before it. Pick the device and the cue: QLab and Eos cues come from their cue lists. TheatreMix doesn't share its cue list, so type the cue number; cues it has fired are suggested. **Called as** sets the label shown, such as LX, SQ or MX. Click a cue to change, move or remove it.
-- **Stage Crew notes while marking**: the cue box can add a Stage Crew note to the cue at the same time, and lists the notes already on it. Cues with a note show ✎.
-- **Stage Crew cues**: a cue the crew take from the script, with no device behind it (a scene shift, a fly cue). In the cue box choose **Stage Crew cue (no device)**, give it a number (3, A…) and say what happens, and add its Stage Crew notes. Its notes go up when the show reaches that line, from the script follower or a marked cue firing, and the next crew cue is on standby, so *Get ready* and *Up next* work as for device cues. In Stage view they get their own card in the Stage Crew notes panel. Removing a Stage Crew cue removes its notes.
+- **Mark cues** (the computer, or an app with the edit passcode, such as the stage manager's iPad): click a word to place a **Deck Crew note** there. First choose what it links to: **＋ QLab**, **＋ Lightboard**, **＋ TheatreMix** or **＋ Deck Crew**. For a device, pick its cue: QLab and Eos cues come from their cue lists. TheatreMix doesn't share its cue list, so type the cue number; cues it has fired are suggested. The cue is placed in the script there, and the note goes on that cue, so it goes up when the cue fires. The note is optional: leave it empty to place just the cue. **Called as** sets the label shown, such as LX, SQ, VX or TM. Click a cue to change, move or remove it, or to add more notes to it. Cues with a note show ✎.
+- **＋ Deck Crew** makes a **Deck Crew cue**: a cue the crew take from the script, with no device behind it (a scene shift, a fly cue). Pick the crew (A, B…), give it a number; what happens defaults to the note's title.
+- **Deck Crews**: a show has crews A to D to start, each with a name ("SL deck", "Fly rail") and a colour. Change them with **Deck Crews…** while marking cues; add more crews there. Each crew's cues show in its colour in the script, and each crew gets its own card in Stage view's Deck Crew notes panel. A panel (or a TV screen's board) can show only some crews: choose them under **Devices** in Arrange.
+- **Mark up a script before importing it**: type cue tags into the Word file (or Google Docs, Pages, or a PDF made from them), and they become cues and notes on import. See [Cue tags](#cue-tags). Its notes go up when the show reaches that line, from the script follower or a marked cue firing, and the next crew cue is on standby, so *Get ready* and *Up next* work as for device cues. In Stage view they get their own card in the Deck Crew notes panel. Removing a Deck Crew cue removes its notes.
 - **Follow the script**: one app at a time (any app, view-only ones included) moves through the script line by line, and every app and the Stage view Script panel show that line. Use the ↓ and ↑ keys, a presentation clicker, the ▲ ▼ buttons, or tap a line. Choose the keys in **Settings ▸ On this device**. When a marked cue fires, the line moves to it. Another app can take over; an app that disconnects lets go.
 - **Scroll with the show**, **Find** and a speaker filter (fades everyone else's lines) are on the bar above the script. The cue on standby in QLab or Eos is tinted. **Stage view** and **Notes** are at the top, as in the device views. **A− / A+** make the script's text bigger or smaller on this device.
 
 How to get a script ready, and what reads well: [docs/preparing-scripts.md](docs/preparing-scripts.md). An example: [docs/examples/](docs/examples/).
 
-## Stage Crew notes
+## Deck Crew notes
 
 Click ◇ next to any cue to attach a note to it. A note stays on screen from its cue until the next note's cue:
 
@@ -117,15 +118,42 @@ Click ◇ next to any cue to attach a note to it. A note stays on screen from it
 - Tap a note in the list to show it now, as a manual override.
 - In QLab, a zero-length cue such as a Memo never registers as running. Theater Show View counts it as fired when the playhead steps from it to the next cue.
 
-### Stage Crew cues in the script
+### Deck Crew cues in the script
 
-Not every crew cue is a lighting, sound or TheatreMix cue. A scene shift or a fly cue called by the stage manager can be a **Stage Crew cue** in the [script](#script), with no device behind it:
+Not every crew cue is a lighting, sound or TheatreMix cue. A scene shift or a fly cue called by the stage manager can be a **Deck Crew cue** in the [script](#script), with no device behind it:
 
 1. In the script, press **Mark cues** and click the word where the cue is called.
-2. In the cue box, choose **Stage Crew cue (no device)**. Give it a number (3, A, Shift 2…), which counts up from the last one, and say what happens ("SL wagon off").
-3. Add its Stage Crew notes in the same box, or later with **Edit…**.
+2. Choose **＋ Deck Crew** and pick the crew. Give it a number (3, A, Shift 2…), which counts up from the crew's last one, and write its Deck Crew note ("SL wagon off").
+3. Add more notes later: click the cue, then **＋ Another Deck Crew note**.
 
-The script's line drives these cues: the script follower stepping through, or a marked QLab, Eos or TheatreMix cue firing. When the line reaches a Stage Crew cue, its notes go up. The next one is on standby, so *Up next* and *Get ready* (for notes marked before the GO) work as for device cues, and jumping back in rehearsal goes back to the right note. In the script, the Stage Crew cue in effect shows green and the next one has the standby ring. Removing a Stage Crew cue removes its notes. They're saved with the script, in show files.
+The script's line drives these cues: the script follower stepping through, or a marked QLab, Eos or TheatreMix cue firing. When the line reaches a Deck Crew cue, its notes go up. The next one is on standby, so *Up next* and *Get ready* (for notes marked before the GO) work as for device cues, and jumping back in rehearsal goes back to the right note. In the script, the Deck Crew cue in effect shows green and the next one has the standby ring. Removing a Deck Crew cue removes its notes. They're saved with the script, in show files. Each crew's card follows its own cues: crew A's note stays up until crew A's next cue.
+
+### Cue tags
+
+A stage manager can mark up the script before tech, in Word, Google Docs or Pages, by typing a tag in curly braces where each cue is called. On import, the tags are taken out of the text and become cues and notes in the script:
+
+| Tag | Cue |
+|---|---|
+| `{LX 12}` | Lightboard (Eos) cue 12 |
+| `{SQ 4}` | QLab cue 4 |
+| `{VX 2}` | QLab cue 2, called as a video cue |
+| `{TM 14}` | TheatreMix cue 14 |
+| `{DA 3}` | Deck Crew A's cue 3 (`DB`, `DC`… for crews B, C…) |
+
+Add a Deck Crew note after a colon, the title first and the note after `|`:
+
+```
+AMOS: She lied to me. {LX 12} She told me he was a burglar.
+ROXIE: {SQ 4 standby: Slap | Mic off before the GO} Fred Casely?
+(The wagon rolls off.) {DA 3: Scene change | Bring out the tables}
+```
+
+- `standby` after the number flags the note *before the GO*.
+- Put a tag after the speaker's name, not before it, so the speaker is still read.
+- A tag on a line of its own goes with the next line.
+- Device cues are linked by number to the connected QLab, lightboard or TheatreMix. One whose device isn't connected (or has no such cue) is placed dimmed, by number: click it while marking cues to link it, and its note goes with it.
+- **Import again…** adds only the tags that aren't in the script yet.
+- Anything else in curly braces stays in the text.
 
 ### Saving and loading notes
 
@@ -133,11 +161,11 @@ Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes
 
 When loading, choose **Replace** to swap out the show's current notes, or **Add** to merge them in. Loaded notes are matched to cues by cue ID first and by cue number second, so a file still works with a copy of the workspace. Theater Show View reports any notes it couldn't match. Loading needs edit access; saving needs only view access.
 
-Notes added or edited on iPads and iPhones are stored by the server (the computer sharing its devices, or `theatershowview-server`), together with everyone else's, and saved there as they change. To back up or move **every** show's notes at once, use **Settings ▸ Stage Crew notes ▸ Save all notes…** and **Load all notes…**. Each show's notes go back to that show; notes for a show that isn't connected yet wait until it connects.
+Notes added or edited on iPads and iPhones are stored by the server (the computer sharing its devices, or `theatershowview-server`), together with everyone else's, and saved there as they change. To back up or move **every** show's notes at once, use **Settings ▸ Deck Crew notes ▸ Save all notes…** and **Load all notes…**. Each show's notes go back to that show; notes for a show that isn't connected yet wait until it connects.
 
 ## Demo show
 
-**Try the demo** on the connect screen (or **Settings ▸ Demo show**) runs a simulated QLab workspace and Eos console inside the app, on the loopback interface, with a short scripted show and Stage Crew notes. It uses the normal device connections, so everything works as with real equipment, but nothing touches the network and nothing is saved. It's there for App Review and for trying the app; see `crates/core/src/demo.rs`.
+**Try the demo** on the connect screen (or **Settings ▸ Demo show**) runs a simulated QLab workspace and Eos console inside the app, on the loopback interface, with a short scripted show and Deck Crew notes. It uses the normal device connections, so everything works as with real equipment, but nothing touches the network and nothing is saved. It's there for App Review and for trying the app; see `crates/core/src/demo.rs`.
 
 ## TheatreMix
 
@@ -146,7 +174,7 @@ Theater Show View uses TheatreMix's OSC API (UDP port 32000, nothing to turn on)
 TheatreMix reports cues as they fire, and nothing else. So Theater Show View shows:
 - the cue that fired last, large, with its text, colour and how long ago;
 - every cue fired this session, latest first;
-- Stage Crew notes, attached by cue number. You can add a note at any cue number, even one that hasn't fired yet (*Add a Stage Crew note at cue …*). Like QLab and Eos notes, a note stays up until the next note's cue fires, and *Up next* shows the next note after the last cue.
+- Deck Crew notes, attached by cue number. You can add a note at any cue number, even one that hasn't fired yet (*Add a Deck Crew note at cue …*). Like QLab and Eos notes, a note stays up until the next note's cue fires, and *Up next* shows the next note after the last cue.
 
 TheatreMix doesn't report its cue list, the next cue, DCA assignments or mutes, so Theater Show View can't show them. After connecting, it doesn't know the current cue until the next GO.
 

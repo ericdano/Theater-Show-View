@@ -29,7 +29,7 @@
   <form onsubmit={connect}>
     <h2>Connect to a Theater Show View server</h2>
     <p class="dim">
-      The server talks to QLab and the consoles; this device shows its cues and Stage Crew notes.
+      The server talks to QLab and the consoles; this device shows its cues and Deck Crew notes.
       Ask your stage manager or programmer for the server's address and passcode.
     </p>
 
@@ -53,7 +53,7 @@
     <button class="primary" type="submit" disabled={busy || !address.trim()}>Connect</button>
 
     <div class="demo">
-      <span><b>No server here?</b> See how it works with a demo show: a simulated QLab and lighting console running cues, with Stage Crew notes.</span>
+      <span><b>No server here?</b> See how it works with a demo show: a simulated QLab and lighting console running cues, with Deck Crew notes.</span>
       <button type="button" onclick={async () => { busy = true; await startDemo(); busy = false; }} disabled={busy}>Try the demo</button>
     </div>
 

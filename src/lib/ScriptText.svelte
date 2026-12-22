@@ -4,13 +4,13 @@
   cue is called. Follows the show: the mark whose cue fired last is lit, and
   marks whose cue is on standby are flagged. The line the script follower is
   on is lit too, and while this app follows, tapping a line moves there. Cues
-  with a Stage Crew note show ✎.
+  with a Deck Crew note show ✎.
   Used by the script view (where marks can be placed and changed) and by the
   Stage view's Script panel (read-only).
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { app, markText } from './store.svelte';
+  import { app, crewOf, crewTitle, markText } from './store.svelte';
   import type { CueMark, Script, ScriptBlock, ScriptLive } from './types';
 
   let {
@@ -145,7 +145,7 @@
     const target = lineMoved ? `[data-block="${id}"]` : markMoved ? `[data-mark="${CSS.escape(mark)}"]` : null;
     if (target) tick().then(() => el?.querySelector(target)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   });
-  /** Cues that have a Stage Crew note (show and cue id). */
+  /** Cues that have a Deck Crew note (show and cue id). */
   const noted = $derived(new Set(app.notes.map((n) => `${n.scope}\u0000${n.cueId}`)));
   $effect(() => {
     if (flash == null || !el) return;
@@ -215,12 +215,14 @@
     <div class="t">{#each pieces(b) as p, i (i)}{#if 'mark' in p}<button
           type="button"
           class="cue {p.mark.deviceKind}"
+          class:unlinked={p.mark.deviceKind !== 'crew' && !p.mark.cueId}
+          style:--crew={p.mark.deviceKind === 'crew' ? crewOf(p.mark.crew).colour : undefined}
           class:now={p.mark.id === live.current || p.mark.id === live.crew}
           class:sb={standby(p.mark)}
-          class:noted={noted.has(`${p.mark.scope}\u0000${p.mark.cueId}`)}
+          class:noted={noted.has(`${p.mark.scope}\u0000${p.mark.cueId}`) || !!p.mark.note}
           data-mark={p.mark.id}
           tabindex={marking ? 0 : -1}
-          title="{p.mark.cueName || 'Cue ' + p.mark.cueNumber}{p.mark.scopeName ? ` · ${p.mark.scopeName}` : ''}{noted.has(`${p.mark.scope}\u0000${p.mark.cueId}`) ? ' · has a Stage Crew note' : ''}"
+          title="{p.mark.cueName || 'Cue ' + p.mark.cueNumber}{p.mark.deviceKind === 'crew' ? ` · ${crewTitle(crewOf(p.mark.crew))}` : p.mark.scopeName ? ` · ${p.mark.scopeName}` : ''}{p.mark.deviceKind !== 'crew' && !p.mark.cueId ? ' · not linked to a cue yet: click it (Mark cues) to link it' : ''}{noted.has(`${p.mark.scope}\u0000${p.mark.cueId}`) || p.mark.note ? ' · has a Deck Crew note' : ''}"
         >{markText(p.mark)}</button>{:else}<span data-start={p.start}>{p.text}</span>{/if}{/each}</div>
   </div>
 {/snippet}
@@ -276,7 +278,10 @@
   .cue.eos { background: #6b5410; color: #ffe9a8; }
   .cue.qlab { background: #1f3f6b; color: #cfe3ff; }
   .cue.theatremix { background: #1d4d3a; color: #c6f2dc; }
-  .cue.crew { background: #4d2a5c; color: #f0d6fb; }
+  /* A Deck Crew cue in its crew's colour. */
+  .cue.crew { background: color-mix(in srgb, var(--crew, #b98ad0) 32%, #141416); color: color-mix(in srgb, var(--crew, #b98ad0) 30%, #ffffff); border-color: color-mix(in srgb, var(--crew, #b98ad0) 70%, transparent); }
+  /* Placed from a tag before its device's cue was known. */
+  .cue.unlinked { opacity: 0.55; border-style: dashed; border-color: currentColor; }
   .marking .cue { cursor: pointer; }
   .marking .cue:hover { border-color: #fff; }
   .cue.sb { border-color: var(--warn); box-shadow: 0 0 0 2px rgba(230, 177, 60, 0.35); }

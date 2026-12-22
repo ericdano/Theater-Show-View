@@ -28,16 +28,16 @@
 
 <aside class="notes" class:wide>
   <header>
-    <strong>Stage Crew notes</strong>
+    <strong>Deck Crew notes</strong>
     <span class="grow"></span>
     {#if scope && standbyCue && canEdit()}
       <button title="Add a note starting at the standby cue" onclick={() => editNoteForCue(scope, standbyCue)}>＋ At standby cue</button>
     {/if}
     {#if scope && !app.status?.clientOnly}
       <span class="file">
-        {#if canEdit()}<button onclick={() => importNotes(scope)} title="Load this show's Stage Crew notes from a .cuenotes file">Load notes…</button>{/if}
+        {#if canEdit()}<button onclick={() => importNotes(scope)} title="Load this show's Deck Crew notes from a .cuenotes file">Load notes…</button>{/if}
         {#if canEdit()}<button onclick={() => (app.csvImportOpen = true)} title="Load notes for QLab, EOS and TheatreMix cues from a CSV file (App type, Cue, Time, Note)">Load CSV…</button>{/if}
-        <button onclick={() => exportNotes(scope)} disabled={notes.length === 0} title={notes.length === 0 ? 'No notes to save yet' : "Save this show's Stage Crew notes to a .cuenotes file"}>Save notes…</button>
+        <button onclick={() => exportNotes(scope)} disabled={notes.length === 0} title={notes.length === 0 ? 'No notes to save yet' : "Save this show's Deck Crew notes to a .cuenotes file"}>Save notes…</button>
       </span>
     {/if}
     <span class="docks" role="group" aria-label="Panel position">

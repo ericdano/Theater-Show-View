@@ -3,7 +3,7 @@
 //!
 //! A cue mark puts a device cue (a QLab cue, an Eos cue, a TheatreMix cue
 //! number) at a place in the script: a block and a character offset in its
-//! text. Marks name cues the same way Stage Crew notes do, by show (`scope`)
+//! text. Marks name cues the same way Deck Crew notes do, by show (`scope`)
 //! and cue id, so the script follows the live show: when a marked cue fires,
 //! that mark becomes the current place, and marks whose cue is on standby are
 //! flagged. A TheatreMix cue's id is its number, so its marks work before the
@@ -13,11 +13,17 @@
 //! moving through the script line by line (with keys or buttons) so every
 //! app shows the line the show is on. A marked cue firing moves that line too.
 //!
-//! A mark can also be a Stage Crew cue that no device runs (`device_kind`
+//! A mark can also be a Deck Crew cue that no device runs (`device_kind`
 //! "crew", in the [`CREW_SCOPE`] show): a scene shift, a fly cue called by
-//! the stage manager. Its Stage Crew notes go up when the show's line reaches
-//! it, and the next crew cue is on standby, so the notes work like any
+//! the stage manager. It belongs to one of the show's Deck Crews (A, B…, each
+//! with a name and a colour). Its Deck Crew notes go up when the show's line
+//! reaches it, and the next crew cue is on standby, so the notes work like any
 //! device's.
+//!
+//! Cue tags typed into the script file (`{LX 12}`, `{DA 3: …}`, see
+//! [`super::tags`]) become marks on import. A device cue that can't be found
+//! then (its device isn't connected) is placed unlinked, by number, holding
+//! its note until it is linked to the device's cue.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -31,9 +37,9 @@ use crate::Emit;
 use crate::device::{CueEvent, CueIndex, CueListener};
 use crate::notes::Notes;
 
-/// The show that Stage Crew cues in the script belong to (no device runs them).
+/// The show that Deck Crew cues in the script belong to (no device runs them).
 pub const CREW_SCOPE: &str = "script";
-/// `device_kind` of a Stage Crew cue mark.
+/// `device_kind` of a Deck Crew cue mark.
 pub const CREW_KIND: &str = "crew";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -44,18 +50,62 @@ pub struct CueMark {
     /// Character offset in the block's text where the cue is called (0 = the start).
     pub at: u32,
     /// The device's show: QLab workspace id, `eos:<host>` or `tmix:<show>`;
-    /// [`CREW_SCOPE`] for a Stage Crew cue.
+    /// [`CREW_SCOPE`] for a Deck Crew cue.
     pub scope: String,
     pub scope_name: String,
     pub cue_id: String,
     pub cue_number: String,
     pub cue_name: String,
-    /// "qlab", "eos", "theatremix", or "crew" for a Stage Crew cue (whose
+    /// "qlab", "eos", "theatremix", or "crew" for a Deck Crew cue (whose
     /// `cue_id` is the mark's own id).
     pub device_kind: String,
     /// What the cue is called in the book, e.g. "LX", "SQ", "Fly".
     pub label: String,
+    /// A Deck Crew cue's crew (its letter: A, B…).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub crew: String,
+    /// A note waiting for an unlinked cue (placed from a tag, its device not
+    /// connected): it goes on the device's cue once the mark is linked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<WaitingNote>,
     pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WaitingNote {
+    pub title: String,
+    pub body: String,
+    pub standby: bool,
+}
+
+/// One of the show's Deck Crews: the people who take Deck Crew cues.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Crew {
+    /// A, B, C…
+    pub letter: String,
+    /// e.g. "SL deck", "Fly rail"; may be empty.
+    pub name: String,
+    /// "#rrggbb".
+    pub colour: String,
+}
+
+impl Default for Crew {
+    fn default() -> Crew {
+        Crew { letter: "A".into(), name: String::new(), colour: crew_colour(0).into() }
+    }
+}
+
+/// The colours new crews get, in turn.
+const CREW_COLOURS: [&str; 8] = ["#4aa3ff", "#f0a03c", "#5cc46a", "#d070d0", "#e8d44a", "#4ad0c8", "#ff6f61", "#a68cff"];
+fn crew_colour(i: usize) -> &'static str {
+    CREW_COLOURS[i % CREW_COLOURS.len()]
+}
+
+/// The crews a show starts with: A to D.
+pub fn default_crews() -> Vec<Crew> {
+    ["A", "B", "C", "D"].iter().enumerate().map(|(i, l)| Crew { letter: (*l).into(), name: String::new(), colour: crew_colour(i).into() }).collect()
 }
 
 /// Where the show is in the script.
@@ -72,7 +122,7 @@ pub struct Live {
     pub follower: Option<Follower>,
     /// The line (block id) the show is on: moved by the follower, and by marked cues firing.
     pub line: Option<u32>,
-    /// The Stage Crew cue the show has reached (the last one at or before `line`).
+    /// The Deck Crew cue the show has reached (the last one at or before `line`).
     pub crew: Option<String>,
 }
 
@@ -92,7 +142,38 @@ pub struct Follower {
 pub struct Saved {
     pub script: Option<Script>,
     pub marks: Vec<CueMark>,
+    /// The Deck Crews; empty until changed, meaning [`default_crews`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub crews: Vec<Crew>,
 }
+
+impl Saved {
+    /// The show's Deck Crews.
+    pub fn crews(&self) -> Vec<Crew> {
+        if self.crews.is_empty() { default_crews() } else { self.crews.clone() }
+    }
+}
+
+/// What became of the cue tags in an imported script.
+#[derive(Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TagsPlaced {
+    /// Device cues found and linked.
+    pub linked: usize,
+    /// Deck Crew cues.
+    pub crew: usize,
+    /// Notes put on cues.
+    pub notes: usize,
+    /// Tags (as written) whose device cue wasn't found: placed unlinked.
+    pub unlinked: Vec<String>,
+    /// Already in the script (an earlier import of the same tags).
+    pub skipped: usize,
+    /// Tags (as written) on lines deleted while checking the script.
+    pub dropped: Vec<String>,
+}
+
+/// A device cue found for a tag: (scope, scope name, cue id, cue number, cue name).
+pub type Found = (String, String, String, String, String);
 
 /// How many marks found their place again after a new import.
 #[derive(Debug, Default, Serialize, PartialEq)]
@@ -107,7 +188,7 @@ pub struct ScriptStore {
     path: Option<PathBuf>,
     emit: Arc<dyn Emit>,
     inner: Mutex<(Saved, Live)>,
-    /// Where Stage Crew cues send their notes.
+    /// Where Deck Crew cues send their notes.
     notes: OnceLock<Arc<Notes>>,
 }
 
@@ -123,19 +204,19 @@ impl ScriptStore {
         store
     }
 
-    /// Send Stage Crew cues' notes to `notes` (the engine's notes).
+    /// Send Deck Crew cues' notes to `notes` (the engine's notes).
     pub fn set_notes(&self, notes: Arc<Notes>) {
         let _ = self.notes.set(notes);
         self.sync_crew();
     }
 
-    /// Stage Crew notes changed: put up the note of the crew cue the show is
+    /// Deck Crew notes changed: put up the note of the crew cue the show is
     /// at now (a note just written on it goes up straight away).
     pub fn crew_notes_changed(&self) {
         self.sync_crew_with(true);
     }
 
-    /// The Stage Crew cue the show is at, and the next one (on standby),
+    /// The Deck Crew cue the show is at, and the next one (on standby),
     /// worked out from the line; their notes follow. Call after the line or
     /// the marks change, with nothing locked.
     fn sync_crew(&self) {
@@ -181,7 +262,7 @@ impl ScriptStore {
 
     pub fn state(&self) -> Value {
         let inner = self.inner.lock().unwrap();
-        json!({ "script": inner.0.script, "marks": inner.0.marks, "live": inner.1 })
+        json!({ "script": inner.0.script, "marks": inner.0.marks, "crews": inner.0.crews(), "live": inner.1 })
     }
 
     fn save(&self, saved: &Saved) {
@@ -193,7 +274,7 @@ impl ScriptStore {
     }
 
     fn emit_script(&self, saved: &Saved) {
-        self.emit.emit("script", json!({ "script": saved.script, "marks": saved.marks }));
+        self.emit.emit("script", json!({ "script": saved.script, "marks": saved.marks, "crews": saved.crews() }));
     }
 
     fn emit_marks(&self, saved: &Saved) {
@@ -294,14 +375,29 @@ impl ScriptStore {
         let crew = mark.device_kind == CREW_KIND;
         if crew {
             mark.scope = CREW_SCOPE.into();
-            mark.scope_name = "Stage Crew".into();
+            mark.scope_name = "Deck Crew".into();
             mark.cue_number = mark.cue_number.trim().chars().take(20).collect();
             mark.cue_name = mark.cue_name.trim().to_string();
             if mark.cue_number.is_empty() && mark.cue_name.is_empty() {
-                return Err("give the Stage Crew cue a number or say what happens".into());
+                return Err("give the Deck Crew cue a number or say what happens".into());
             }
+            let crews = saved.crews();
+            if mark.crew.is_empty() {
+                mark.crew = crews[0].letter.clone();
+            } else if !crews.iter().any(|c| c.letter == mark.crew) {
+                return Err(format!("there's no Deck Crew {}", mark.crew));
+            }
+            mark.note = None;
         } else if mark.cue_id.trim().is_empty() || mark.scope.trim().is_empty() {
-            return Err("choose a cue".into());
+            // Unlinked (from a tag): only by number, until it's linked.
+            if mark.cue_number.trim().is_empty() {
+                return Err("choose a cue".into());
+            }
+            mark.cue_id.clear();
+            mark.scope.clear();
+            mark.crew.clear();
+        } else {
+            mark.crew.clear();
         }
         mark.at = mark.at.min(block.text.chars().count() as u32);
         mark.label = mark.label.trim().chars().take(12).collect();
@@ -312,6 +408,8 @@ impl ScriptStore {
             mark.cue_id = mark.id.clone();
         }
         mark.updated_at = now_ms();
+        // Linked at last: a note waiting on the mark goes on the device's cue.
+        let waiting = if mark.cue_id.is_empty() { None } else { mark.note.take() };
         match saved.marks.iter_mut().find(|m| m.id == mark.id) {
             Some(m) => *m = mark.clone(),
             None => saved.marks.push(mark.clone()),
@@ -320,8 +418,129 @@ impl ScriptStore {
         self.save(saved);
         self.emit_marks(saved);
         drop(inner);
+        if let (Some(w), Some(notes)) = (waiting, self.notes.get()) {
+            notes.upsert(note_for(&mark, w.title, w.body, w.standby), &self.emit);
+        }
         self.sync_crew();
         Ok(mark)
+    }
+
+    /// Change the show's Deck Crews. A crew that still has cues can't go.
+    pub fn save_crews(&self, mut crews: Vec<Crew>) -> Result<Vec<Crew>, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let saved = &mut inner.0;
+        if crews.is_empty() {
+            return Err("keep at least one Deck Crew".into());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (i, c) in crews.iter_mut().enumerate() {
+            c.letter = c.letter.trim().to_uppercase();
+            if c.letter.len() != 1 || !c.letter.as_bytes()[0].is_ascii_uppercase() {
+                return Err("a Deck Crew's letter is one letter, A to Z".into());
+            }
+            if !seen.insert(c.letter.clone()) {
+                return Err(format!("there are two Deck Crews {}", c.letter));
+            }
+            c.name = c.name.trim().chars().take(30).collect();
+            let hex = c.colour.trim().trim_start_matches('#');
+            c.colour = if hex.len() == 6 && hex.chars().all(|h| h.is_ascii_hexdigit()) {
+                format!("#{}", hex.to_lowercase())
+            } else {
+                crew_colour(i).into()
+            };
+        }
+        if let Some(m) = saved.marks.iter().find(|m| m.device_kind == CREW_KIND && !seen.contains(&m.crew)) {
+            return Err(format!("Deck Crew {} still has cues in the script; move or remove them first", m.crew));
+        }
+        saved.crews = crews.clone();
+        self.save(saved);
+        self.emit.emit("script-crews", json!({ "crews": crews }));
+        Ok(crews)
+    }
+
+    /// Place an imported script's cue tags as cue marks, with their notes.
+    /// `find` looks a device cue up by its tag; a tag already in the script
+    /// (same line, same cue) is skipped, so importing again adds only new ones.
+    pub fn place_tags(&self, tags: &[super::tags::Tag], find: impl Fn(&super::tags::Tag) -> Option<Found>) -> TagsPlaced {
+        let mut sum = TagsPlaced::default();
+        let mut notes_to_add = Vec::new();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let saved = &mut inner.0;
+            let Some(script) = &saved.script else { return sum };
+            let lines: std::collections::HashSet<u32> = script.blocks.iter().map(|b| b.id).collect();
+            for t in tags {
+                if !lines.contains(&t.block_id) {
+                    sum.dropped.push(t.text.clone());
+                    continue;
+                }
+                let same = |m: &CueMark| {
+                    m.block_id == t.block_id
+                        && m.device_kind == t.kind
+                        && m.cue_number == t.number
+                        && m.crew == t.crew
+                        && (t.kind != CREW_KIND || !t.number.is_empty() || m.cue_name == t.title)
+                };
+                if saved.marks.iter().any(same) {
+                    sum.skipped += 1;
+                    continue;
+                }
+                let id = uuid::Uuid::new_v4().to_string();
+                let mut m = CueMark { id: id.clone(), block_id: t.block_id, at: t.at, label: t.label.clone(), updated_at: now_ms(), ..CueMark::default() };
+                if t.kind == CREW_KIND {
+                    if !saved.crews().iter().any(|c| c.letter == t.crew) {
+                        // A crew the show doesn't have yet (DE…): add it.
+                        let mut crews = saved.crews();
+                        crews.push(Crew { letter: t.crew.clone(), name: String::new(), colour: crew_colour(crews.len()).into() });
+                        saved.crews = crews;
+                        self.emit.emit("script-crews", json!({ "crews": saved.crews }));
+                    }
+                    let first = if t.title.is_empty() { t.body.lines().next().unwrap_or_default() } else { &t.title };
+                    m = CueMark {
+                        scope: CREW_SCOPE.into(),
+                        scope_name: "Deck Crew".into(),
+                        cue_id: id,
+                        cue_number: t.number.clone(),
+                        cue_name: first.chars().take(60).collect(),
+                        device_kind: CREW_KIND.into(),
+                        crew: t.crew.clone(),
+                        ..m
+                    };
+                    sum.crew += 1;
+                } else {
+                    m.device_kind = t.kind.clone();
+                    match find(t) {
+                        Some((scope, scope_name, cue_id, cue_number, cue_name)) => {
+                            (m.scope, m.scope_name, m.cue_id, m.cue_number, m.cue_name) = (scope, scope_name, cue_id, cue_number, cue_name);
+                            sum.linked += 1;
+                        }
+                        None => {
+                            m.cue_number = t.number.clone();
+                            if t.has_note() {
+                                m.note = Some(WaitingNote { title: t.title.clone(), body: t.body.clone(), standby: t.standby });
+                            }
+                            sum.unlinked.push(t.text.clone());
+                        }
+                    }
+                }
+                if t.has_note() && !m.cue_id.is_empty() {
+                    notes_to_add.push(note_for(&m, t.title.clone(), t.body.clone(), t.standby));
+                }
+                saved.marks.push(m);
+            }
+            clamp_marks(saved);
+            order(saved);
+            self.save(saved);
+            self.emit_marks(saved);
+        }
+        if let Some(notes) = self.notes.get() {
+            sum.notes = notes_to_add.len();
+            for n in notes_to_add {
+                notes.upsert(n, &self.emit);
+            }
+        }
+        self.crew_notes_changed();
+        sum
     }
 
     pub fn delete_mark(&self, id: &str) -> Result<(), String> {
@@ -337,7 +556,7 @@ impl ScriptStore {
             self.emit_live(live);
         }
         drop(inner);
-        // A Stage Crew cue's notes have nothing else to hang on: they go with it.
+        // A Deck Crew cue's notes have nothing else to hang on: they go with it.
         if gone.device_kind == CREW_KIND
             && let Some(notes) = self.notes.get()
         {
@@ -454,7 +673,24 @@ impl CueListener for ScriptStore {
     }
 }
 
-/// The Stage Crew cues in script order, as a cue list for the notes engine:
+/// A Deck Crew note on a mark's cue.
+fn note_for(m: &CueMark, title: String, body: String, standby: bool) -> crate::notes::Note {
+    crate::notes::Note {
+        id: String::new(),
+        scope: m.scope.clone(),
+        scope_name: m.scope_name.clone(),
+        cue_id: m.cue_id.clone(),
+        cue_number: m.cue_number.clone(),
+        cue_name: m.cue_name.clone(),
+        trigger: if standby { crate::notes::Trigger::Standby } else { crate::notes::Trigger::Go },
+        title,
+        body,
+        at: None,
+        updated_at: 0,
+    }
+}
+
+/// The Deck Crew cues in script order, as a cue list for the notes engine:
 /// the one the show has reached and the next one.
 struct CrewIndex {
     /// (mark id, number, what happens)
@@ -562,7 +798,7 @@ mod tests {
     }
 
     fn script(blocks: Vec<Block>) -> Script {
-        Script { title: "Midnight".into(), source: String::new(), blocks }
+        Script { title: "Midnight".into(), source: String::new(), blocks, tags: Vec::new() }
     }
 
     fn mark(block_id: u32, at: u32, scope: &str, cue: &str) -> CueMark {
@@ -712,7 +948,7 @@ mod tests {
         let note = crate::notes::Note {
             id: String::new(),
             scope: CREW_SCOPE.into(),
-            scope_name: "Stage Crew".into(),
+            scope_name: "Deck Crew".into(),
             cue_id: cue.cue_id.clone(),
             cue_number: cue.cue_number.clone(),
             cue_name: cue.cue_name.clone(),
@@ -816,6 +1052,66 @@ mod tests {
         notes.delete(&n_shift, &emit);
         s.crew_notes_changed();
         assert!(active()["noteId"].is_null());
+    }
+
+    #[test]
+    fn cue_tags_become_marks_and_notes() {
+        let (s, _) = store();
+        let notes = Notes::new(None);
+        s.set_notes(notes.clone());
+        let mut sc = script(vec![
+            block(1, BlockKind::Dialogue, Some("Amos"), "She lied to me. {LX 12} She told me."),
+            block(2, BlockKind::Dialogue, Some("Roxie"), "{SQ 4 standby: Slap | Mic off} Fred Casely?"),
+            block(3, BlockKind::Direction, None, "{DA 3: Scene change | Tables on}"),
+            block(4, BlockKind::Dialogue, Some("Amos"), "Gone. {DE: Fly out}"),
+        ]);
+        let tags = crate::script::tags::take(&mut sc);
+        s.import(sc).unwrap();
+        // Only QLab is connected: its cue 4 is found, the lightboard's isn't.
+        let find = |t: &crate::script::tags::Tag| {
+            (t.kind == "qlab" && t.number == "4").then(|| ("W".into(), "Show".into(), "q4".into(), "4".into(), "Slap".into()))
+        };
+        let sum = s.place_tags(&tags, find);
+        assert_eq!((sum.linked, sum.crew, sum.notes, sum.unlinked.clone()), (1, 2, 3, vec!["{LX 12}".to_string()]));
+        let marks = s.saved().marks;
+        let lx = marks.iter().find(|m| m.label == "LX").unwrap();
+        assert_eq!((lx.cue_id.as_str(), lx.cue_number.as_str(), lx.at), ("", "12", 16), "unlinked, by number");
+        let sq = marks.iter().find(|m| m.label == "SQ").unwrap();
+        let sq_note = notes.list().into_iter().find(|n| n.cue_id == "q4").unwrap();
+        assert_eq!((sq.scope.as_str(), sq_note.title.as_str(), sq_note.trigger), ("W", "Slap", crate::notes::Trigger::Standby));
+        let da = marks.iter().find(|m| m.label == "DA").unwrap();
+        assert_eq!((da.crew.as_str(), da.block_id, da.cue_name.as_str()), ("A", 4, "Scene change"), "tag-only line: next line");
+        assert!(notes.list().iter().any(|n| n.scope == CREW_SCOPE && n.cue_id == da.id && n.body == "Tables on"));
+        // DE: a crew the show didn't have is added.
+        assert_eq!(s.saved().crews().iter().map(|c| c.letter.as_str()).collect::<String>(), "ABCDE");
+
+        // The same tags again (import again) add nothing.
+        assert_eq!(s.place_tags(&tags, find).skipped, 4);
+
+        // An unlinked cue with a note: linking it puts the note on the device's cue.
+        let lx_tag = crate::script::tags::Tag { block_id: 1, at: 0, label: "LX".into(), kind: "eos".into(), number: "7".into(), title: "Blackout".into(), text: "{LX 7: Blackout}".into(), ..Default::default() };
+        s.place_tags(&[lx_tag], |_| None);
+        let waiting = s.saved().marks.into_iter().find(|m| m.cue_number == "7").unwrap();
+        assert_eq!(waiting.note.as_ref().unwrap().title, "Blackout");
+        let linked = s.save_mark(CueMark { scope: "eos:1".into(), scope_name: "Eos".into(), cue_id: "1/7".into(), cue_number: "1/7".into(), ..waiting }).unwrap();
+        assert!(linked.note.is_none());
+        assert!(notes.list().iter().any(|n| n.scope == "eos:1" && n.cue_id == "1/7" && n.title == "Blackout"));
+    }
+
+    #[test]
+    fn deck_crews_have_letters_names_and_colours() {
+        let (s, _) = store();
+        s.import(script(vec![block(1, BlockKind::Direction, None, "(Shift.)")])).unwrap();
+        assert_eq!(s.saved().crews().len(), 4, "A to D to start");
+        let a = s.save_mark(crew(1, "1", "Shift")).unwrap();
+        assert_eq!(a.crew, "A", "the first crew when none is chosen");
+        assert!(s.save_mark(CueMark { crew: "Q".into(), ..crew(1, "2", "x") }).is_err());
+        let named = vec![Crew { letter: "a".into(), name: "SL deck".into(), colour: "#FF0000".into() }, Crew { letter: "B".into(), name: String::new(), colour: "red".into() }];
+        let saved = s.save_crews(named).unwrap();
+        assert_eq!((saved[0].letter.as_str(), saved[0].colour.as_str()), ("A", "#ff0000"));
+        assert!(saved[1].colour.starts_with('#'), "a bad colour gets a default");
+        assert!(s.save_crews(vec![Crew { letter: "B".into(), ..Crew::default() }]).is_err(), "crew A still has a cue");
+        assert!(s.save_crews(vec![]).is_err());
     }
 
     #[test]

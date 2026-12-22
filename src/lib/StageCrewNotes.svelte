@@ -1,17 +1,17 @@
 <!--
-  Stage view panel "Stage Crew notes": the notes of every device (or the ones
+  Stage view panel "Deck Crew notes": the notes of every device (or the ones
   chosen in Arrange mode) in one place.
   - Now & next: one card per device, the note in effect large, the next note
     below it (flagged "Get ready" when crew must act before the GO, "Next GO"
     when its cue is on standby), or "No upcoming note".
   - Every note: all notes, grouped by show, the current one highlighted.
   Every note on the cue goes up together, under faint lines. The script's
-  Stage Crew cues (no device) get a card of their own; while the script is
+  Deck Crew cues (no device) get a card of their own; while the script is
   followed it says how many lines away its next notes are.
   In "Every note", a faint line tagged with the cue separates each cue's notes.
 -->
 <script lang="ts">
-  import { CREW_SCOPE, app, currentScope, displayName, formatCueTime, kindLabel, noteCue, notesFor, standbyIds } from './store.svelte';
+  import { CREW_SCOPE, app, crewOf, crewTitle, currentScope, displayName, formatCueTime, kindLabel, noteCue, notesFor, standbyIds } from './store.svelte';
   import type { Panel } from './stage.svelte';
   import type { ActiveNote, Device, Note, QlabLive } from './types';
 
@@ -21,7 +21,7 @@
 
   interface Row {
     key: string;
-    /** Absent for the script's Stage Crew cues. */
+    /** Absent for the script's Deck Crew cues. */
     d?: Device;
     name: string;
     kind: string;
@@ -30,13 +30,15 @@
     active?: ActiveNote;
     current?: Note;
     next?: Note;
-    /** Script crew cues: the notes after the next one (with lines to go while the script is followed). */
+    /** Deck Crews: the notes after the next one (with lines to go while the script is followed). */
     later: Note[];
+    /** A Deck Crew's colour. */
+    colour?: string;
     onStandby: boolean;
     getReady: boolean;
   }
 
-  /** Per device (and the script's Stage Crew cues): name, notes, and the notes in effect and next. */
+  /** Per device (and the script's Deck Crew cues): name, notes, and the notes in effect and next. */
   const rows = $derived.by(() => {
     const list: Row[] = shown.map((d) => {
       const scope = currentScope(d);
@@ -51,19 +53,39 @@
       };
     });
     if (!panel.hideCrewCues) {
-      // In script order: the order of their cue marks.
-      const order = new Map(app.marks.filter((m) => m.deviceKind === 'crew').map((m, i) => [m.cueId, i]));
-      const notes = app.notes
-        .filter((n) => n.scope === CREW_SCOPE)
-        .sort((a, b) => (order.get(a.cueId) ?? 1e9) - (order.get(b.cueId) ?? 1e9));
-      const active = app.active[CREW_SCOPE];
-      const next = app.notes.find((n) => n.id === active?.nextNoteId);
-      const onStandby = !!next && app.scriptLive.standby[CREW_SCOPE] === next.cueId;
-      const later = laterThan(notes, next);
-      list.push({
-        key: CREW_SCOPE, name: app.script?.title || 'Script', kind: 'Stage Crew cues', dot: 'crewcues', notes, active,
-        current: app.notes.find((n) => n.id === active?.noteId), next, later, onStandby, getReady: onStandby && next?.trigger === 'standby',
-      });
+      // One card per Deck Crew, worked out from the show's line: the note in
+      // effect is the crew's last note at or before it, the next one after it.
+      const marks = new Map(app.marks.filter((m) => m.deviceKind === 'crew').map((m) => [m.cueId, m]));
+      const lineAt = (n: Note) => {
+        const m = marks.get(n.cueId);
+        return m ? (place.get(m.blockId) ?? Infinity) : Infinity;
+      };
+      const order = (n: Note) => {
+        const m = marks.get(n.cueId);
+        return m ? lineAt(n) * 1e6 + m.at : Infinity;
+      };
+      const here = app.scriptLive.line == null ? undefined : place.get(app.scriptLive.line);
+      const reached = (n: Note) => here != null && lineAt(n) <= here;
+      const all = app.notes.filter((n) => n.scope === CREW_SCOPE);
+      for (const c of app.crews) {
+        if (panel.crews && !panel.crews.includes(c.letter)) continue;
+        const notes = all.filter((n) => crewOf(marks.get(n.cueId)?.crew).letter === c.letter).sort((a, b) => order(a) - order(b));
+        if (!notes.length) continue;
+        const last = notes.filter(reached).at(-1);
+        // The first note on that cue (the others go up with it).
+        const current = last && notes.find((n) => n.cueId === last.cueId);
+        const next = notes.find((n) => !reached(n));
+        // On standby: the crew's very next cue in the script has this note.
+        const nextCue = [...marks.values()]
+          .filter((m) => crewOf(m.crew).letter === c.letter && (here == null || (place.get(m.blockId) ?? -1) > here))
+          .sort((a, b) => (place.get(a.blockId) ?? 0) - (place.get(b.blockId) ?? 0) || a.at - b.at)[0];
+        const onStandby = !!next && next.cueId === nextCue?.cueId;
+        const active: ActiveNote = { noteId: current?.id ?? null, cueId: current?.cueId ?? null, inferred: false, manual: false, nextNoteId: next?.id ?? null };
+        list.push({
+          key: `crew:${c.letter}`, name: crewTitle(c), kind: '', dot: '', colour: c.colour, notes, active, current, next,
+          later: laterThan(notes, next), onStandby, getReady: onStandby && next?.trigger === 'standby',
+        });
+      }
     }
     return list.filter((r) => r.notes.length > 0);
   });
@@ -131,11 +153,11 @@
 
 <div class="cn" bind:this={body}>
   {#if rows.length === 0}
-    <p class="empty">No Stage Crew notes {shown.length < devices.length ? 'for the devices chosen' : 'yet'}.</p>
+    <p class="empty">No Deck Crew notes {shown.length < devices.length ? 'for the devices chosen' : 'yet'}.</p>
   {:else if panel.notesMode === 'all'}
     {#each rows as r (r.key)}
       <section class="show">
-        <h3><span class="dot {r.dot}"></span> {r.name} <span class="kind">{r.kind}</span></h3>
+        <h3><span class="dot {r.dot}" style:background={r.colour}></span> {r.name}{#if r.kind}<span class="kind">{r.kind}</span>{/if}</h3>
         {#each r.notes as n, i (n.id)}
           {#if newCue(r.notes, i)}
             <div class="sep" class:first={i === 0}><span>{noteCue({ ...n, at: null })}{n.cueName && n.cueNumber ? ` · ${n.cueName}` : ''}</span></div>
@@ -157,8 +179,8 @@
   {:else}
     <div class="cards">
       {#each rows as r (r.key)}
-        <article class:ready={r.getReady}>
-          <h3><span class="dot {r.dot}"></span> {r.name} <span class="kind">{r.kind}</span></h3>
+        <article class:ready={r.getReady} class:crewcard={!!r.colour} style:--crew={r.colour}>
+          <h3><span class="dot {r.dot}" style:background={r.colour}></span> {r.name}{#if r.kind}<span class="kind">{r.kind}</span>{/if}</h3>
           {#if r.current}
             <div class="since">{noteCue(r.current)}{r.current.cueName && r.current.cueNumber ? ` · ${r.current.cueName}` : ''}{r.active?.inferred ? (r.d ? ' · from playhead' : ' · from the script') : ''}</div>
             {#if r.current.title}<div class="ntitle">{r.current.title}</div>{/if}
@@ -213,6 +235,9 @@
   .cn { height: 100%; overflow-y: auto; container-type: inline-size; padding: 8px; box-sizing: border-box; }
   .empty { color: var(--dim); padding: 12px; margin: 0; }
   .dot.crewcues { background: #b98ad0; }
+  /* A Deck Crew's card: its colour down the left edge. */
+  article.crewcard { box-shadow: inset 4px 0 0 var(--crew); }
+  article.crewcard.ready { box-shadow: inset 4px 0 0 var(--warn); }
   h3 { margin: 0 0 6px; font-size: calc(var(--s-scale, 1) * clamp(12px, 2.2cqw, 18px)); font-weight: 500; color: var(--dim); display: flex; align-items: center; gap: 8px; }
   .kind { font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
   /* Now & next: cards side by side when there's room. */

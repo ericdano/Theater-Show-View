@@ -355,7 +355,7 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-/// A show's Stage Crew notes on disk (`*.cuenotes`, JSON).
+/// A show's Deck Crew notes on disk (`*.cuenotes`, JSON).
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NotesFile {

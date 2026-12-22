@@ -2,7 +2,7 @@
 
 *Last updated: 10 December 2026. Published at https://ericdano.github.io/showview-support/privacy.html (repo ericdano/showview-support); keep the two in step.*
 
-Theater Show View shows cues and Stage Crew notes from show-control equipment on your own theater network. It is built so that nothing about you or your show leaves that network.
+Theater Show View shows cues and Deck Crew notes from show-control equipment on your own theater network. It is built so that nothing about you or your show leaves that network.
 
 ## What the app collects
 
@@ -26,7 +26,7 @@ When you connect to a Theater Show View server on your network, the app sends it
 - the passcode you entered;
 - the name you gave your device, so the stage manager can see who is connected.
 
-It then receives cues and Stage Crew notes from the server. Notes you add or edit are stored on that server, which is run by your production, not by us. This traffic stays on your local network.
+It then receives cues and Deck Crew notes from the server. Notes you add or edit are stored on that server, which is run by your production, not by us. This traffic stays on your local network.
 
 The iOS app asks for Local Network permission only so that it can reach that server.
 

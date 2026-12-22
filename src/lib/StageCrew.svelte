@@ -1,6 +1,6 @@
 <!--
   Stage view panel "Now & next" for one device: cues only (notes live in the
-  "Stage Crew notes" panel). Above a draggable divider, what is running with
+  "Deck Crew notes" panel). Above a draggable divider, what is running with
   time left; below it, the cue on standby and the cues after it (five in
   all unless the panel says otherwise).
 -->

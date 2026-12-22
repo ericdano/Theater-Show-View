@@ -1,7 +1,7 @@
 <!--
   Stage view panel "Cue list" for one device: a read-only list that keeps the
   cue on standby in view, with running cues counting down. (Notes are in the
-  Stage Crew notes panel.)
+  Deck Crew notes panel.)
 -->
 <script lang="ts">
   import { app, CUE_COLOURS, currentScope, formatQlabTime, formatTime, standbyIds } from './store.svelte';

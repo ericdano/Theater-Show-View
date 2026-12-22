@@ -1,5 +1,5 @@
 <!--
-  Load Stage Crew notes from a CSV file (Mac and Windows). Each row names its
+  Load Deck Crew notes from a CSV file (Mac and Windows). Each row names its
   app (QLab, EOS, TheatreMix), the cue number, an optional time into the cue
   (QLab) and the note. Rows go to the show chosen for their app type; cues are
   matched by number. A preview shows what matched before anything changes.
@@ -114,7 +114,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && close()}>
   <div class="dialog" role="dialog" aria-label="Load notes from CSV">
-    <h3>Load Stage Crew notes from a CSV file</h3>
+    <h3>Load Deck Crew notes from a CSV file</h3>
     <p class="dim small">
       One note per row: <code>App type, Cue number, Time into the cue, Note</code>. App type is QLab, EOS or
       TheatreMix. The time (like <code>1:23</code>) is for QLab and can be blank. A header row is fine.

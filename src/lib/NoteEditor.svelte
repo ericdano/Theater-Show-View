@@ -9,7 +9,7 @@
   // svelte-ignore state_referenced_locally
   let atText = $state(formatCueTime(note.at));
   const hasTimes = $derived(scopeHasTimes(draft.scope));
-  /** A Stage Crew cue in the script (no device). */
+  /** A Deck Crew cue in the script (no device). */
   const crewCue = $derived(draft.scope === 'script');
   const cueText = $derived(crewCue ? `crew cue ${draft.cueNumber || draft.cueName}` : `cue ${draft.cueNumber}`);
   const at = $derived(parseCueTime(atText));

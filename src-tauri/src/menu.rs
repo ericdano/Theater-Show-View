@@ -63,7 +63,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let mut view = SubmenuBuilder::new(app, "View")
         .item(&item("view_script", "Script", "CmdOrCtrl+Shift+P")?)
         .item(&item("view_stage", "Stage View", "CmdOrCtrl+Shift+F")?)
-        .item(&item("view_notes", "Stage Crew Notes", "CmdOrCtrl+Shift+N")?)
+        .item(&item("view_notes", "Deck Crew Notes", "CmdOrCtrl+Shift+N")?)
         .item(&item("view_sidebar", "Device List", "CmdOrCtrl+B")?)
         .separator()
         .item(&follow)
