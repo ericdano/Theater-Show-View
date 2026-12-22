@@ -16,7 +16,7 @@
 # What it does: installs Chromium and cage (a minimal full-screen display
 # program, no desktop), signs the Pi's user in automatically on the screen,
 # and starts Chromium in kiosk mode there, restarting it if it ever closes.
-# Screen blanking is turned off.
+# Screen blanking is turned off, and so is the mouse pointer.
 set -eu
 
 url=${1:-}
@@ -39,6 +39,22 @@ apt-get update -q
 apt-get install -y -q --no-install-recommends cage fonts-dejavu-core
 apt-get install -y -q --no-install-recommends chromium || apt-get install -y -q --no-install-recommends chromium-browser
 
+# No pointer on the TV: cage draws an arrow even with no mouse plugged in, and
+# has no option to hide it, so give it a cursor theme whose every cursor is one
+# transparent pixel. Cage ignores XCURSOR_THEME and loads the "default" theme,
+# so the Pi user's default theme is pointed at it (below). (The TV page hides
+# Chromium's own pointer when the mouse is still.)
+cursors=/usr/share/icons/theatershowview-blank/cursors
+mkdir -p "$cursors"
+printf 'Xcur\020\000\000\000\000\000\001\000\001\000\000\000\002\000\375\377\001\000\000\000\034\000\000\000\044\000\000\000\002\000\375\377\001\000\000\000\001\000\000\000\001\000\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' > "$cursors/default"
+for name in left_ptr arrow top_left_arrow pointer hand1 hand2 text xterm wait watch progress crosshair move grabbing grab not-allowed; do
+  ln -sf default "$cursors/$name"
+done
+printf '[Icon Theme]\nName=theatershowview-blank\n' > /usr/share/icons/theatershowview-blank/index.theme
+mkdir -p "$home/.icons/default"
+printf '[Icon Theme]\nInherits=theatershowview-blank\n' > "$home/.icons/default/index.theme"
+chown -R "$user:" "$home/.icons"
+
 if [ -n "$url" ] || [ ! -f "$conf" ]; then
   [ -n "$url" ] || url="http://SERVER-ADDRESS:47100/?board=BOARD-NAME"
   cat > "$conf" <<EOF
@@ -55,6 +71,8 @@ cat > /usr/local/bin/theatershowview-tv <<'EOF'
 conf=/boot/firmware/theatershowview.txt
 [ -f "$conf" ] || conf=/boot/theatershowview.txt
 browser=$(command -v chromium || command -v chromium-browser)
+# The blank cursor theme: no arrow on the screen.
+export XCURSOR_THEME=theatershowview-blank XCURSOR_SIZE=24
 while true; do
   # The file may have been edited on Windows: drop carriage returns.
   url=$(sed -n 's/^URL=//p' "$conf" 2>/dev/null | tr -d '\r' | head -1)

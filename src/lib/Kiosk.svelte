@@ -107,7 +107,8 @@
 
 <style>
   .kiosk { position: fixed; inset: 0; background: #000; }
-  .kiosk.idle { cursor: none; }
+  /* Idle: no pointer anywhere on the TV, even over buttons and panel edges that set their own. */
+  .kiosk.idle, .kiosk.idle :global(*) { cursor: none !important; }
   .message { max-width: 900px; margin: 10vh auto; padding: 0 40px; color: #dcdcdc; font-size: 22px; }
   h1 { font-weight: 500; font-size: 28px; color: #8a888c; }
   .big { font-size: 34px; color: #fff; }
