@@ -128,15 +128,22 @@
   const speaks = (b: ScriptBlock) => !character || (!!b.speaker && who(b.speaker).includes(who(character)));
 
   // Keep the current place in view as the show moves on.
-  $effect(() => {
-    const id = live.current;
-    if (!follow || !id || !el) return;
-    tick().then(() => el?.querySelector(`[data-mark="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
-  });
+  // One scroll, and only when the place really moves: every live update is a
+  // new object, and a second smooth scroll to the last fired cue's mark would
+  // win over the line's in Safari's engine (Mac, iPad), losing the line.
+  let shownLine: number | null = null;
+  let shownMark: string | null = null;
   $effect(() => {
     const id = line;
-    if (!follow || id == null || !el) return;
-    tick().then(() => el?.querySelector(`[data-block="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+    const mark = live.current;
+    if (!follow || !el) return;
+    const lineMoved = id != null && id !== shownLine;
+    const markMoved = !!mark && mark !== shownMark;
+    shownLine = id;
+    shownMark = mark;
+    // A fired cue moves the line to its mark too, so the line comes first.
+    const target = lineMoved ? `[data-block="${id}"]` : markMoved ? `[data-mark="${CSS.escape(mark)}"]` : null;
+    if (target) tick().then(() => el?.querySelector(target)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   });
   /** Cues that have a Stage Crew note (show and cue id). */
   const noted = $derived(new Set(app.notes.map((n) => `${n.scope}\u0000${n.cueId}`)));

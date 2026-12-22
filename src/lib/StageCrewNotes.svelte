@@ -116,13 +116,16 @@
   }
 
   let body: HTMLElement | undefined = $state();
-  // "Every note": keep each show's current note in view.
+  // "Every note": keep each show's current note in view, scrolling only when
+  // one changes (the rows change on every script line; a scroll each time
+  // would cut short the script's own scroll in Safari's engine).
+  let shownNotes = '';
   $effect(() => {
     if (panel.notesMode !== 'all' || !body) return;
-    for (const r of rows) {
-      const id = r.active?.noteId;
-      if (id) body.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
+    const ids = rows.map((r) => r.active?.noteId).filter((id): id is string => !!id);
+    if (ids.join() === shownNotes) return;
+    shownNotes = ids.join();
+    for (const id of ids) body.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 </script>
 
