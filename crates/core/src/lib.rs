@@ -441,11 +441,13 @@ impl Core {
             Request::SaveNote { note } => {
                 let saved = self.notes.upsert(note, &emit);
                 self.devices.refresh_notes();
+                self.script.crew_notes_changed();
                 serde_json::to_value(saved).map_err(|e| e.to_string())
             }
             Request::DeleteNote { id } => {
                 self.notes.delete(&id, &emit);
                 self.devices.refresh_notes();
+                self.script.crew_notes_changed();
                 Ok(Value::Null)
             }
             Request::ActivateNote { scope, note_id } => {
@@ -456,6 +458,7 @@ impl Core {
                 let cues = self.cues_in_scope(&scope);
                 let sum = self.notes.import(notes, &scope, &scope_name, &cues, replace, &emit);
                 self.devices.refresh_notes();
+                self.script.crew_notes_changed();
                 serde_json::to_value(sum).map_err(|e| e.to_string())
             }
             Request::RestoreNotes { notes, replace } => {
@@ -477,6 +480,7 @@ impl Core {
                     total.unmatched.extend(s.unmatched.into_iter().map(|u| format!("{u} ({name})")));
                 }
                 self.devices.refresh_notes();
+                self.script.crew_notes_changed();
                 Ok(json!({ "shows": shows.len(), "summary": total }))
             }
             Request::AddCamera { name, url, username, password, usb } => match usb {

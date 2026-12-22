@@ -129,10 +129,21 @@ impl ScriptStore {
         self.sync_crew();
     }
 
+    /// Stage Crew notes changed: put up the note of the crew cue the show is
+    /// at now (a note just written on it goes up straight away).
+    pub fn crew_notes_changed(&self) {
+        self.sync_crew_with(true);
+    }
+
     /// The Stage Crew cue the show is at, and the next one (on standby),
     /// worked out from the line; their notes follow. Call after the line or
     /// the marks change, with nothing locked.
     fn sync_crew(&self) {
+        self.sync_crew_with(false);
+    }
+
+    /// `again`: fire the crew cue the show is at even if it hasn't changed.
+    fn sync_crew_with(&self, again: bool) {
         let (index, changed) = {
             let mut inner = self.inner.lock().unwrap();
             let (saved, live) = &mut *inner;
@@ -150,7 +161,7 @@ impl ScriptStore {
             (index, changed)
         };
         let Some(notes) = self.notes.get() else { return };
-        if changed {
+        if changed || again {
             match &index.current {
                 Some(id) => notes.on_cue_events(
                     &[CueEvent::Fired { scope: CREW_SCOPE.into(), cue_id: id.clone() }],
@@ -770,6 +781,41 @@ mod tests {
         s.delete_mark(&shift.id).unwrap();
         assert!(notes.list().iter().all(|n| n.id != n_shift));
         assert!(notes.list().iter().any(|n| n.id == n_fly), "other crew cues keep theirs");
+    }
+
+    #[test]
+    fn crew_note_written_on_the_cue_the_show_is_at_goes_up() {
+        let (s, log) = store();
+        let emit: Arc<dyn Emit> = log.clone();
+        let notes = Notes::new(None);
+        s.set_notes(notes.clone());
+        s.import(script(vec![
+            block(1, BlockKind::Dialogue, Some("Otto"), "One."),
+            block(2, BlockKind::Direction, None, "(Shift.)"),
+            block(3, BlockKind::Dialogue, Some("Otto"), "Three."),
+            block(4, BlockKind::Direction, None, "(Fly.)"),
+        ]))
+        .unwrap();
+        s.follow("app1", "SM", false).unwrap();
+        // The crew cue goes in with no note yet, and the show passes it.
+        let shift = s.save_mark(crew(2, "A", "Shift")).unwrap();
+        s.set_line("app1", 3).unwrap();
+        assert_eq!(s.state()["live"]["crew"], json!(shift.id));
+        let active = || notes.state()["active"][CREW_SCOPE].clone();
+
+        // Its note, written now, goes up at once; the next cue's note is next.
+        let n_shift = crew_note(&notes, &emit, &shift, "Wagon off");
+        s.crew_notes_changed();
+        assert_eq!(active()["noteId"], json!(n_shift));
+        let fly = s.save_mark(crew(4, "B", "Fly")).unwrap();
+        let n_fly = crew_note(&notes, &emit, &fly, "Drop out");
+        s.crew_notes_changed();
+        assert_eq!(active()["noteId"], json!(n_shift));
+        assert_eq!(active()["nextNoteId"], json!(n_fly));
+        // Deleting it takes it down.
+        notes.delete(&n_shift, &emit);
+        s.crew_notes_changed();
+        assert!(active()["noteId"].is_null());
     }
 
     #[test]

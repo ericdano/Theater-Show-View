@@ -3,10 +3,11 @@
   what the book calls it (LX, SQ…). QLab and Eos cues come from their cue lists;
   TheatreMix doesn't share its list, so its cue is typed (cues seen firing are
   suggested). A new mark suggests the cue after the previous mark's cue.
-  A Stage Crew note can be written on the cue at the same time; notes already
-  on the cue are listed, to open in the note editor.
   A Stage Crew cue has no device: just a number and what happens. Its notes go
-  up when the show's line reaches it.
+  up when the show's line reaches it; they are listed here, to open in the
+  note editor. Stage Crew notes written in the script belong to the script
+  only: one written while placing a QLab, Eos or TheatreMix cue goes on a
+  Stage Crew cue of its own at the same place, never on the device's cue.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
@@ -125,16 +126,9 @@
   let busy = $state(false);
   let problem = $state('');
 
-  /** The cue chosen now (show and cue id), for its Stage Crew notes. */
-  const target = $derived.by(() => {
-    if (crew) return existing && init.draft.deviceKind === 'crew' ? { scope: CREW_SCOPE, cueId: init.draft.cueId } : null;
-    const before = existing ? { scope: init.draft.scope, cueId: init.draft.cueId } : null;
-    if (!scope) return before;
-    if (tmix) return number.trim() ? { scope: scope.id, cueId: number.trim() } : null;
-    const c = list?.cues.find((k) => k.id === cueId);
-    return c ? { scope: scope.id, cueId: c.id } : before?.scope === scope.id ? before : null;
-  });
-  const cueNotes = $derived(target ? app.notes.filter((n) => n.scope === target.scope && n.cueId === target.cueId) : []);
+  /** The Stage Crew cue being changed, for its notes. */
+  const crewCueId = existing && init.draft.deviceKind === 'crew' ? init.draft.cueId : '';
+  const cueNotes = $derived(crew && crewCueId ? app.notes.filter((n) => n.scope === CREW_SCOPE && n.cueId === crewCueId) : []);
   let noteOpen = $state(false);
   let noteTitle = $state('');
   let noteBody = $state('');
@@ -171,10 +165,12 @@
     }
     busy = true;
     const saved = await saveCueMark(m);
-    if (saved && noteOpen && (noteTitle.trim() || noteBody.trim())) {
-      // The note goes on the cue the mark names, like one made from the cue list.
+    const writing = noteOpen && (noteTitle.trim() || noteBody.trim());
+    // A note written here belongs to the script: on a Stage Crew cue, never on a device's cue.
+    const holder = !saved || !writing ? saved : saved.deviceKind === 'crew' ? saved : await crewCueHere(saved);
+    if (holder && writing) {
       const note: Note = {
-        id: '', scope: saved.scope, scopeName: saved.scopeName, cueId: saved.cueId, cueNumber: saved.cueNumber, cueName: saved.cueName,
+        id: '', scope: CREW_SCOPE, scopeName: 'Stage Crew', cueId: holder.cueId, cueNumber: holder.cueNumber, cueName: holder.cueName,
         trigger: noteTrigger, title: noteTitle.trim(), body: noteBody.trim(), at: null, updatedAt: 0,
       };
       if (!(await saveNote(note))) {
@@ -191,6 +187,18 @@
       localStorage.setItem(LABEL_KEY, JSON.stringify(labels));
     }
     onclose();
+  }
+
+  /** A Stage Crew cue at the same place as a device's mark, to hold a note written there. */
+  async function crewCueHere(beside: CueMark): Promise<CueMark | undefined> {
+    const here = position(beside);
+    const before = app.marks.filter((m) => m.deviceKind === 'crew' && position(m) <= here).at(-1);
+    const first = noteTitle.trim() || noteBody.trim().split('\n')[0];
+    return saveCueMark({
+      id: '', blockId: beside.blockId, at: beside.at, scope: CREW_SCOPE, scopeName: 'Stage Crew', cueId: '',
+      cueNumber: before ? nextCrewNumber(before.cueNumber) : app.marks.some((m) => m.deviceKind === 'crew') ? '' : '1',
+      cueName: first.slice(0, 60), deviceKind: 'crew', label: labels[CREW] || DEFAULT_CUE_LABEL.crew,
+    });
   }
 
   async function remove() {
@@ -302,7 +310,7 @@
         </button>
       {/each}
       {#if noteOpen}
-        <span class="nlabel">Stage Crew note on {target || crew ? 'this cue' : 'the cue you choose above'}</span>
+        <span class="nlabel">{crew ? 'Stage Crew note on this cue' : 'Stage Crew note on this line (a Stage Crew cue of its own, not the device\u2019s cue)'}</span>
         <input bind:value={noteTitle} placeholder="Title, e.g. Scene 2 shift: SL wagon" aria-label="Note title" />
         <textarea rows="3" bind:value={noteBody} placeholder="What crew need to know or do from this cue" aria-label="Note"></textarea>
         <select bind:value={noteTrigger} aria-label="When crew act on the note">
@@ -311,7 +319,7 @@
         </select>
       {:else}
         <button type="button" class="addnote" onclick={() => (noteOpen = true)}>
-          ＋ {cueNotes.length ? 'Another Stage Crew note' : 'Stage Crew note'} on this cue
+          ＋ {cueNotes.length ? 'Another Stage Crew note' : 'Stage Crew note'} on this {crew ? 'cue' : 'line'}
         </button>
       {/if}
     </div>

@@ -137,7 +137,10 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
     app.marks = p.marks;
   },
   'script-live': (p: { live: ScriptLive }) => {
+    serverLine = p.live.line ?? null;
     app.scriptLive = p.live;
+    // Key presses still on their way: news of an earlier one mustn't move the line back.
+    if (linesInFlight > 0) app.scriptLive.line = wantedLine;
     checkFollower();
   },
   // Full state after switching mode or (re)connecting to a server.
@@ -751,11 +754,33 @@ export async function stepScript(dir: 1 | -1) {
   await setScriptLine(blocks[j].id);
 }
 
+/**
+ * Line moves go to the engine one at a time, always for the latest line asked
+ * for: sent together they could arrive out of order and leave the show on an
+ * earlier line. Until they're done, news of an earlier move doesn't move the line back.
+ */
+let serverLine: number | null = null;
+let wantedLine: number | null = null;
+let linesInFlight = 0;
+
 export async function setScriptLine(blockId: number) {
   if (!isFollower() || app.scriptLive.line === blockId) return;
-  const before = app.scriptLive.line;
+  wantedLine = blockId;
   app.scriptLive.line = blockId; // move at once; the engine confirms
-  if ((await call('set_script_line', { blockId })) === undefined) app.scriptLive.line = before;
+  if (linesInFlight > 0) return; // the move on its way sends this one next
+  linesInFlight = 1;
+  let sent: number | null = null;
+  while (wantedLine != null && wantedLine !== sent) {
+    const target: number = wantedLine;
+    if ((await call('set_script_line', { blockId: target })) === undefined) {
+      // Refused (another app took over, say): back to where the engine says the show is.
+      wantedLine = null;
+      app.scriptLive.line = serverLine;
+      break;
+    }
+    sent = target;
+  }
+  linesInFlight = 0;
 }
 
 /** The keys that move the line, chosen on each device (a clicker usually sends Page Down / Page Up or arrows). */
