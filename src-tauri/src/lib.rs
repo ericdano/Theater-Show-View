@@ -499,6 +499,31 @@ async fn script_read(path: String) -> Result<Value, String> {
     }
 }
 
+/// Save the script as a Word file with a cue tag for each cue mark, to mark up
+/// offline and import again.
+#[tauri::command]
+async fn script_export(state: tauri::State<'_, AppState>, path: String) -> Result<Value, String> {
+    #[cfg(desktop)]
+    {
+        let all = call(state, Request::GetState).await?;
+        let script: Option<cueview_core::script::Script> =
+            serde_json::from_value(all["script"]["script"].clone()).map_err(|e| e.to_string())?;
+        let script = script.ok_or("there's no script to export")?;
+        let marks: Vec<cueview_core::script::store::CueMark> =
+            serde_json::from_value(all["script"]["marks"].clone()).map_err(|e| e.to_string())?;
+        let notes: Vec<cueview_core::notes::Note> =
+            serde_json::from_value(all["notes"]["notes"].clone()).map_err(|e| e.to_string())?;
+        let (bytes, sum) = cueview_core::script::export::docx(&script, &marks, &notes)?;
+        std::fs::write(&path, bytes).map_err(|e| format!("could not save {path}: {e}"))?;
+        serde_json::to_value(sum).map_err(|e| e.to_string())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (state, path);
+        Err("scripts are exported on a Mac or Windows computer".into())
+    }
+}
+
 /// Stop the local engine, change its data folder with `f`, and start it again.
 /// Shows are opened and started only on the computer that runs them.
 async fn with_engine_stopped<T>(state: &AppState, f: impl FnOnce(&std::path::Path) -> Result<T, String>) -> Result<T, String> {
@@ -610,6 +635,7 @@ pub fn run() {
             export_all_notes,
             import_all_notes,
             script_read,
+            script_export,
             show_open,
             show_new,
             show_save_as,

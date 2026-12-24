@@ -16,6 +16,8 @@ pub mod tags;
 #[cfg(feature = "script-import")]
 mod docx;
 #[cfg(feature = "script-import")]
+pub mod export;
+#[cfg(feature = "script-import")]
 mod pdf;
 
 /// A whole script.
@@ -216,7 +218,7 @@ pub(crate) fn tidy(s: &str) -> String {
 }
 
 fn heading(text: &str) -> Option<(BlockKind, Option<u32>)> {
-    let up = text.to_uppercase();
+    let up = tags::untagged(text).to_uppercase();
     if up.starts_with("ACT ") || up == "INTERMISSION" {
         return Some((BlockKind::Act, None));
     }
@@ -236,7 +238,8 @@ fn heading(text: &str) -> Option<(BlockKind, Option<u32>)> {
 }
 
 fn is_lyric(text: &str) -> bool {
-    let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
+    // A cue tag's note ("{DA 3: Tables on}") says nothing about the line.
+    let letters: Vec<char> = tags::untagged(text).chars().filter(|c| c.is_alphabetic()).collect();
     letters.len() >= 3 && letters.iter().filter(|c| c.is_uppercase()).count() * 100 > letters.len() * 85
 }
 
@@ -450,7 +453,8 @@ impl Parser {
             if s.is_empty() {
                 continue;
             }
-            let kind = if italic || (s.starts_with('(') && s.ends_with(')')) {
+            let bare = tags::untagged(&s);
+            let kind = if italic || (bare.starts_with('(') && bare.ends_with(')')) {
                 BlockKind::Direction
             } else if is_lyric(&s) {
                 BlockKind::Lyric

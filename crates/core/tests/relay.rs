@@ -149,7 +149,7 @@ async fn one_app_follows_the_script_and_lets_go_when_it_leaves() {
         column: 0,
         number: None,
     };
-    let script = Script { title: "Midnight".into(), source: String::new(), blocks: vec![block(1, "One."), block(2, "Two.")] };
+    let script = Script { title: "Midnight".into(), source: String::new(), blocks: vec![block(1, "One."), block(2, "Two.")], tags: vec![] };
     core.handle(Request::ImportScript { script }, Role::Edit).await.unwrap();
     let srv = server::start(
         core.clone(),

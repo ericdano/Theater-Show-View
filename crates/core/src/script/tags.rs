@@ -97,6 +97,56 @@ fn read(inside: &str) -> Option<Tag> {
     Some(Tag { label, kind: kind.into(), crew, number, title, body, standby, ..Tag::default() })
 }
 
+/// The text with its cue tags taken out (for telling what kind of line it is).
+pub(super) fn untagged(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        let Some(close) = rest[open..].find('}').map(|c| open + c) else { break };
+        out.push_str(&rest[..open]);
+        if read(&rest[open + 1..close]).is_none() {
+            out.push_str(&rest[open..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    out.push_str(rest);
+    if out.len() == text.len() { out } else { super::tidy_keep_lines(&out) }
+}
+
+/// Write a cue tag, the way [`take`] reads it: `{LX 12}`,
+/// `{DA 3 standby: Title | text}`. `None` if it can't be written as a tag
+/// (a device cue with no number, a Deck Crew cue with neither number nor note).
+pub fn write(label: &str, number: &str, standby: bool, title: &str, body: &str) -> Option<String> {
+    // Braces end the tag, and a tag sits in one line of text.
+    let clean = |s: &str| tidy(&s.replace('{', "(").replace('}', ")"));
+    let number: String = number.chars().filter(|c| !c.is_whitespace() && !matches!(c, ':' | '{' | '}' | '|')).collect();
+    let title = clean(title).replace('|', "/");
+    let body = clean(body);
+    let mut out = format!("{{{label}");
+    if !number.is_empty() {
+        out.push(' ');
+        out.push_str(&number);
+    }
+    if standby && !(title.is_empty() && body.is_empty()) {
+        out.push_str(" standby");
+    }
+    match (title.is_empty(), body.is_empty()) {
+        (true, true) => {}
+        (false, true) => out.push_str(&format!(": {title}")),
+        // No title: the reader takes text with no "|" as the title.
+        (true, false) => out.push_str(&format!(": {body}")),
+        (false, false) => out.push_str(&format!(": {title} | {body}")),
+    }
+    out.push('}');
+    // Read it back: anything that doesn't read as the same tag isn't written.
+    let t = read(&out[1..out.len() - 1])?;
+    (t.label == label && t.number == number).then_some(out)
+}
+
+fn tidy(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Take the cue tags out of a script's text. A block that held only tags is
 /// removed, and its tags go to the start of the next block (or the end of the
 /// one before, at the end of the script).
@@ -117,10 +167,15 @@ pub fn take(script: &mut Script) -> Vec<Tag> {
                 Some(mut t) => {
                     t.text = format!("{{{inside}}}");
                     // The cue is called at the next word.
+                    // A tag at the end of a lyric line: no space before the break.
+                    if out.ends_with(' ') && rest[close + 1..].starts_with('\n') {
+                        out.pop();
+                    }
                     t.at = out.chars().count() as u32;
                     found.push(t);
-                    // Two spaces would meet where the tag was: keep one.
-                    if (out.is_empty() || out.ends_with(' ')) && rest[close + 1..].starts_with(' ') {
+                    // Two spaces would meet where the tag was: keep one. (A
+                    // tag at the start of a lyric line follows a line break.)
+                    if (out.is_empty() || out.ends_with([' ', '\n'])) && rest[close + 1..].starts_with(' ') {
                         rest = &rest[close + 2..];
                         continue;
                     }

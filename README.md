@@ -16,7 +16,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Cameras**: live video from RTSP cameras (H.264), or from USB webcams plugged into the server computer (Mac or Windows), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
-- **TV screens**: any web browser, such as a Raspberry Pi behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
+- **TV screens**: any web browser, such as a Raspberry Pi or a Linux stick PC behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
 - **Script**: import the script (PDF or Word) on the computer, mark it with QLab, Eos and TheatreMix cues, and it follows the show as cues fire, or as one app follows it line by line. See [Script](#script).
 - **Menus and text size**: on Mac and Windows, the File menu has New, Open, Save and Save As for shows and Import Script; the View menu goes to the script, Stage view and Deck Crew notes, follows the script, and makes text bigger or smaller (⌘+ and ⌘−, Ctrl on Windows). Text size is also in Settings ▸ On this device, on every app, including the iPad.
 - **Show files**: everything for one show (devices, cameras, TV screen boards, Deck Crew notes, and the script with its cues) in one `.theatershow` file to keep, back up, or open on another computer. See [Show files](#show-files).
@@ -155,6 +155,8 @@ ROXIE: {SQ 4 standby: Slap | Mic off before the GO} Fred Casely?
 - **Import again…** adds only the tags that aren't in the script yet.
 - Anything else in curly braces stays in the text.
 
+**Export to Word…** (at the top of the script) goes the other way: it saves the script as a Word file with a tag at every cue already marked, and each cue's Deck Crew note in its tag. Mark it up away from the theatre (Word, Google Docs or Pages), then **Import again…**: cues already in the script aren't added twice, and the new tags become cues. The file is laid out the way the importer reads best (speakers in bold, directions in italics, side-by-side lines as a two-column table), so it imports as the same script even if it began as a PDF. A tag holds one note, so a cue with several notes exports the first; the rest stay in the show.
+
 ### Saving and loading notes
 
 Use **Save notes…** and **Load notes…** at the top of the notes panel. Notes are saved per show (QLab workspace or Eos show file) to a `.cuenotes` file, which you can keep with the show files or copy to another Theater Show View server.
@@ -207,7 +209,7 @@ The app's own server mode (*Act as a Theater Show View server*) relays cameras t
 
 ## TV screens
 
-A TV screen is a web browser showing one Stage view board from the server, full screen and watch-only. It's usually a Raspberry Pi behind a TV, but any computer, or a smart TV's own browser, works too. Nothing needs installing on the server: it serves the page itself.
+A TV screen is a web browser showing one Stage view board from the server, full screen and watch-only. It's usually a Raspberry Pi or another small Linux computer behind a TV, but any computer, or a smart TV's own browser, works too. Nothing needs installing on the server: it serves the page itself.
 
 1. **Make a board.** In the Mac or Windows app (the server itself, or one connected to it with the edit passcode), open Stage view and arrange it: panels, sizes, colours and text size, exactly as on an iPad. Then **TV screens ▸ Save as a new board** and give it a name, such as *Backstage TV*.
 2. **Point a browser at it.** **TV screens ▸ Copy address** gives the board's address, for example `http://10.98.1.5:47100/?board=Backstage%20TV`. If the server has a view passcode, add `&passcode=…` with the view passcode. `http://<server>:47100/` on its own lists the boards to choose from.
@@ -219,20 +221,28 @@ A TV screen is a web browser showing one Stage view board from the server, full 
 - **Camera panels** work on TV screens too. They need UDP 47100, like the apps (see [Cameras](#cameras)).
 - **In the server's list of apps**, each TV appears as *TV: Backstage TV*. Add `&name=…` to the address to name it yourself.
 
-### Raspberry Pi
+### Raspberry Pi and other small Linux computers
 
-A Raspberry Pi 4 or 5 (2 GB or more) makes a good TV screen.
+A Raspberry Pi 4 or 5 (2 GB or more) makes a good TV screen. So does almost any small computer that runs Debian, Ubuntu or Armbian: ARM boards such as the Rock Pi 4 or 5, Orange Pi 5 or Libre Computer boards, and x86 sticks and mini PCs such as the ASUS VivoStick or an old Intel NUC. Choose one with 2 GB of memory or more; for camera panels at 1080p, a Raspberry Pi 5, an RK3588 board (Rock 5, Orange Pi 5) or an Intel/AMD machine keeps up best.
 
-1. Put **Raspberry Pi OS Lite (64-bit)** on an SD card with Raspberry Pi Imager. In its settings, set a user name and password, the Wi-Fi network (or use Ethernet), and turn on SSH.
-2. Start the Pi, sign in (or `ssh` in), and run:
+1. Install the system, without a desktop if you can:
+   - **Raspberry Pi:** **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. In its settings, set a user name and password, the Wi-Fi network (or use Ethernet), and turn on SSH.
+   - **Other ARM boards:** the board's **Armbian** image (the minimal or CLI one), or the maker's Debian or Ubuntu image.
+   - **x86 sticks and mini PCs:** **Debian** (untick the desktop when installing) or **Ubuntu Server**. A machine that already runs a desktop works too: the script stops the desktop starting at power-on (`sudo systemctl set-default graphical.target` brings it back).
+2. Sign in (or `ssh` in), and run:
 
    ```sh
-   curl -fsSLO https://raw.githubusercontent.com/ericdano/Theater-Show-View/main/scripts/raspberry-pi-tv.sh
-   sh raspberry-pi-tv.sh "http://10.98.1.5:47100/?board=Backstage%20TV"
+   curl -fsSLO https://raw.githubusercontent.com/ericdano/Theater-Show-View/main/scripts/linux-tv.sh
+   sh linux-tv.sh "http://10.98.1.5:47100/?board=Backstage%20TV"
    sudo reboot
    ```
 
-From then on the Pi starts straight into the board, with no desktop, and restarts the browser if it ever closes. The address is kept in **`theatershowview.txt` on the SD card's boot partition**. To show a different board or server, put the card in any computer, edit that file, and put it back.
+From then on the computer starts straight into the board, with no desktop, and restarts the browser if it ever closes. Sleep and screen blanking are off. The address is kept in `theatershowview.txt`:
+
+- On a **Raspberry Pi**, it's on the **SD card's boot partition**. To show a different board or server, put the card in any computer, edit that file, and put it back.
+- Elsewhere it's `/etc/theatershowview.txt`. Edit it over `ssh`, or run the script again with the new address, then restart.
+
+On Ubuntu, Chromium comes as a snap, which the script installs. (`raspberry-pi-tv.sh`, from earlier instructions, still works: it runs `linux-tv.sh`.)
 
 ## QLab access
 
@@ -279,7 +289,7 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `crates/core/src/boards.rs`, `web.rs` | TV screens: boards saved by name; the pages the server serves |
 | `crates/core/src/usbcam/` | USB cameras: capture and H.264 encoding (Mac, Windows) |
 | `src/lib/Kiosk.svelte`, `kiosk.ts` | TV screens: a browser connected straight to the server |
-| `scripts/raspberry-pi-tv.sh` | Sets up a Raspberry Pi as a TV screen |
+| `scripts/linux-tv.sh` | Sets up a Raspberry Pi or other small Linux computer as a TV screen (`raspberry-pi-tv.sh` runs it) |
 | `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |
 | `crates/server/` | Headless `theatershowview-server` |
 | `src-tauri/src/lib.rs` | App host: settings, standalone / client mode |

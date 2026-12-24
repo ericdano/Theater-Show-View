@@ -666,6 +666,28 @@ export async function chooseScriptFile() {
   }
 }
 
+/** Save the script as a Word file with a cue tag for each mark: to mark up
+ *  offline (in Word, Google Docs, Pages) and import again. */
+export async function exportScriptToWord() {
+  if (!app.script) return;
+  const name = (app.script.title || 'Script').replace(/[\\/:*?"<>|]/g, '').trim() || 'Script';
+  const path = await save({ title: 'Export the script to Word', defaultPath: `${name} with cues.docx`, filters: [{ name: 'Word', extensions: ['docx'] }] });
+  if (!path) return;
+  try {
+    app.error = '';
+    const r = await invoke<{ tags: number; notes: number; notesLeftOut: number; marksLeftOut: number }>('script_export', { path });
+    const n = (k: number, one: string, many = one + 's') => `${k} ${k === 1 ? one : many}`;
+    const lines = [`Saved the script with ${n(r.tags, 'cue tag')}${r.notes ? `, ${n(r.notes, 'note')} in them` : ''}.`];
+    if (r.notesLeftOut)
+      lines.push(`${n(r.notesLeftOut, 'note')} left out: a tag holds one note, and timed notes have no tag. They stay in the show; importing the file again doesn't remove them.`);
+    if (r.marksLeftOut) lines.push(`${n(r.marksLeftOut, 'cue mark')} with no cue number left out.`);
+    lines.push('Mark it up in Word, Google Docs or Pages, then use Import again… Cues already in the script are not added twice.');
+    await message(lines.join('\n\n'), { title: 'Theater Show View' });
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
 /** Open the corrections screen with the current script. */
 export function editScript() {
   if (app.script) app.scriptReview = { script: $state.snapshot(app.script) as Script, mode: 'edit' };

@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import {
-    app, canEdit, canFollow, canImportScript, chooseScriptFile, editScript, followKeys, isFollower, keyName, otherFollower, removeScript,
+    app, canEdit, canFollow, canImportScript, chooseScriptFile, editScript, exportScriptToWord, followKeys, isFollower, keyName, otherFollower, removeScript,
     saveCueMark, setScriptLine, stepScript, toggleFollowScript,
   } from './store.svelte';
   import { layout } from './layout.svelte';
@@ -106,6 +106,7 @@
   {/if}
   {#if canImportScript()}
     {#if script}<button onclick={editScript} title="Correct speakers, line types and text">Edit script…</button>{/if}
+    {#if script}<button onclick={exportScriptToWord} title="Save the script as a Word file with a cue tag at each cue, to mark up offline and import again">Export to Word…</button>{/if}
     <button onclick={chooseScriptFile} title="Read a PDF or Word file">{script ? 'Import again…' : 'Import a script…'}</button>
     {#if script}<button class="icon" title="Remove the script" aria-label="Remove the script" onclick={removeScript}>🗑</button>{/if}
   {/if}
