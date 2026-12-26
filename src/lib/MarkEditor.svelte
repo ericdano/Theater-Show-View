@@ -17,7 +17,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import {
-    CREW_SCOPE, DEFAULT_CUE_LABEL, app, confirmAction, crewOf, crewTitle, deleteCueMark, displayName, kindLabel, saveCueMark, saveNote, scopesOf,
+    CREW_SCOPE, DEFAULT_CUE_LABEL, app, confirmAction, crewOf, cueDevices, crewTitle, deleteCueMark, displayName, kindLabel, saveCueMark, saveNote, scopesOf,
   } from './store.svelte';
   import type { CueMark, Device, Note, Trigger } from './types';
 
@@ -51,21 +51,21 @@
   /** A new note starts by choosing its link; changing a cue goes straight to the form. */
   let step = $state<'choose' | 'form'>(existing ? 'form' : 'choose');
   let chosen = $state<Kind | null>(null);
-  const ofKind = (k: Kind) => Object.values(app.devices).filter((d) => d.config.kind === k).sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  const ofKind = (k: Kind) => cueDevices().filter((d) => d.config.kind === k).sort((a, b) => displayName(a).localeCompare(displayName(b)));
   const devices = $derived(
-    Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))),
+    cueDevices().sort((a, b) => displayName(a).localeCompare(displayName(b))),
   );
 
   /** The device a mark's cue belongs to. */
   function deviceFor(m: CueMark): Device | undefined {
-    const all = Object.values(app.devices);
+    const all = cueDevices();
     return all.find((d) => scopesOf(d).some((s) => s.id === m.scope)) ?? all.find((d) => d.config.kind === m.deviceKind);
   }
 
   const remembered = localStorage.getItem(DEVICE_KEY) ?? '';
-  const startCrew = existing ? init.draft.deviceKind === 'crew' : remembered === CREW || Object.keys(app.devices).length === 0;
+  const startCrew = existing ? init.draft.deviceKind === 'crew' : remembered === CREW || cueDevices().length === 0;
   const start = startCrew ? undefined : existing ? deviceFor(init.draft) : app.devices[remembered];
-  let deviceId = $state(startCrew ? CREW : (start?.config.id ?? Object.values(app.devices)[0]?.config.id ?? CREW));
+  let deviceId = $state(startCrew ? CREW : (start?.config.id ?? cueDevices()[0]?.config.id ?? CREW));
   const crew = $derived(deviceId === CREW);
   const device = $derived(crew ? undefined : app.devices[deviceId]);
   const tmix = $derived(device?.config.kind === 'theatremix');

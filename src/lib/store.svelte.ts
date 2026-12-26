@@ -316,7 +316,10 @@ export function displayName(d: Device) {
   return d.config.name || d.defaultName || d.config.host;
 }
 
-export const KIND_LABELS: Record<DeviceKind, string> = { qlab: 'QLab', eos: 'ETC Eos', theatremix: 'TheatreMix' };
+export const KIND_LABELS: Record<DeviceKind, string> = { qlab: 'QLab', eos: 'ETC Eos', theatremix: 'TheatreMix', music: 'Music' };
+
+/** Devices with cues (all but Music, which only shows what's playing). */
+export const cueDevices = () => Object.values(app.devices).filter((d) => d.config.kind !== 'music');
 export const kindLabel = (k: DeviceKind) => KIND_LABELS[k] ?? k;
 
 /** TheatreMix colour names → swatch colours (matching QLab's). */

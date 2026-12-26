@@ -50,6 +50,9 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage","Win32_System_Ole",
     "Win32_System_Variant",
+    # What's playing, for the Music device (src/music.rs).
+    "Foundation",
+    "Media_Control",
 ] }
 
 [features]

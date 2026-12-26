@@ -5,6 +5,7 @@
   } from './store.svelte';
   import CueTable from './CueTable.svelte';
   import TmixView from './TmixView.svelte';
+  import NowPlaying from './NowPlaying.svelte';
   import type { Device } from './types';
 
   import { layout } from './layout.svelte';
@@ -18,6 +19,7 @@
   let passcode = $state('');
 
   const id = $derived(device.config.id);
+  const music = $derived(device.config.kind === 'music');
   const settings = $derived(app.editingDeviceId === id);
   const hint = $derived(device.status.state !== 'live' ? networkHint(device.status.detail) : '');
 
@@ -67,19 +69,19 @@
     <span class="dim">
       {#if qlabWs?.access === 'view'}<span class="ro" title="Theater Show View only reads from QLab, so view access is all it needs. Changes are checked several times a second.">read-only</span>{/if}
       {kindLabel(device.config.kind)}
-      {device.structure?.version ? ` ${device.structure.version}` : ''} · {app.status?.demo ? 'simulated' : `${device.config.host}:${device.config.port}`}
+      {device.structure?.version ? ` ${device.structure.version}` : ''} · {app.status?.demo ? 'simulated' : music ? 'on the show computer' : `${device.config.host}:${device.config.port}`}
     </span>
   </div>
   <span class="dot {device.status.state}" title={device.status.detail}></span>
   {#if canEdit() && !app.status?.demo}
     {#if device.config.enabled}
-      <button onclick={() => setDeviceEnabled(device, false)} title="Close the connection to this device (it stays in the list)">Disconnect</button>
+      <button onclick={() => setDeviceEnabled(device, false)} title={music ? 'Stop reading the music player (Music stays in the list)' : 'Close the connection to this device (it stays in the list)'}>{music ? 'Turn off' : 'Disconnect'}</button>
     {:else}
-      <button class="primary" onclick={() => setDeviceEnabled(device, true)}>Connect</button>
+      <button class="primary" onclick={() => setDeviceEnabled(device, true)}>{music ? 'Turn on' : 'Connect'}</button>
     {/if}
   {/if}
   <button onclick={() => (app.stageMode = true)} title="Full-screen view for the deck crew: every device, arranged as crew like">Stage view</button>
-  <button class:on={layout.notesVisible} title="Show or hide Deck Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>
+  {#if !music}<button class:on={layout.notesVisible} title="Show or hide Deck Crew notes (⇧⌘N)" onclick={() => (layout.notesVisible = !layout.notesVisible)}>Notes</button>{/if}
   {#if canEdit() && !app.status?.demo}<button class="icon" title="Device settings" onclick={() => editDevice(id)}>⚙</button>{/if}
 </header>
 
@@ -90,8 +92,10 @@
     <datalist id="device-groups-edit">
       {#each deviceGroups() as g (g)}<option value={g}></option>{/each}
     </datalist>
-    <label>Address <input bind:value={host} /></label>
-    <label>Port <input type="number" bind:value={port} /></label>
+    {#if !music}
+      <label>Address <input bind:value={host} /></label>
+      <label>Port <input type="number" bind:value={port} /></label>
+    {/if}
     {#if device.config.kind === 'qlab'}
       <label>QLab passcode (optional) <input bind:value={passcode} placeholder="not needed for view access" /></label>
     {/if}
@@ -107,7 +111,7 @@
 
 {#if device.status.state === 'off'}
   <div class="banner off">
-    Disconnected. Theater Show View is not talking to this device{device.structure ? '; showing the last known cues' : ''}.
+    {music ? 'Turned off. Theater Show View is not reading the music player' : `Disconnected. Theater Show View is not talking to this device${device.structure ? '; showing the last known cues' : ''}`}.
     {#if canEdit()}<button class="primary" onclick={() => setDeviceEnabled(device, true)}>Connect</button>{/if}
   </div>
 {:else if device.status.state !== 'live'}
@@ -143,7 +147,13 @@
   </div>
 {/if}
 
-{#if device.config.kind === 'theatremix'}
+{#if music}
+  <NowPlaying {device} big />
+  <p class="music-hint dim">
+    What the music player on the show computer is playing{app.status?.settings.mode === 'client' ? ' (the computer this app is connected to)' : ''}: Apple Music on a Mac; on Windows, Apple Music, iTunes, Spotify or any player Windows shows as playing.
+    Add it to Stage view or a TV screen with <b>Arrange ▸ ＋ Panel</b>. Theater Show View only reads it: it never plays, pauses or skips.
+  </p>
+{:else if device.config.kind === 'theatremix'}
   <TmixView {device} />
 {:else if scope && list}
   <CueTable {device} {scope} {list} />
@@ -158,6 +168,7 @@
 {/if}
 
 <style>
+  .music-hint { padding: 0 40px; max-width: 760px; line-height: 1.5; font-size: 14px; }
   header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #111; border-bottom: 1px solid var(--line); }
   .title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; }
   h1 { font-size: 18px; font-weight: 500; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

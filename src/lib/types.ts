@@ -1,6 +1,6 @@
 // Shapes of the data the Rust backend sends (see src-tauri/src/*.rs).
 
-export type DeviceKind = 'qlab' | 'eos' | 'theatremix';
+export type DeviceKind = 'qlab' | 'eos' | 'theatremix' | 'music';
 
 export interface DeviceConfig {
   id: string;
@@ -122,6 +122,22 @@ export interface TmixLive {
   subscribed: boolean;
   /** TheatreMix refused: it already notifies its maximum of five programs. */
   subscribeFailed: boolean;
+}
+
+/** What the music player on the show computer is playing (the Music device's `live`). */
+export interface MusicLive {
+  /** closed: the player isn't open; denied: not allowed to ask it; unavailable: no player this computer can read. */
+  state: 'playing' | 'paused' | 'stopped' | 'closed' | 'denied' | 'unavailable' | 'error';
+  detail?: string;
+  /** The app playing, when it isn't Apple Music on a Mac. */
+  player?: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** Seconds; absent for a stream. */
+  duration?: number;
+  /** Seconds into the track when this was sent. */
+  position?: number;
 }
 
 export interface EosLive {

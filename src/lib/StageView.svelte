@@ -19,6 +19,7 @@
   import StageCrew from './StageCrew.svelte';
   import StageCues from './StageCues.svelte';
   import StageCrewNotes from './StageCrewNotes.svelte';
+  import NowPlaying from './NowPlaying.svelte';
   import CameraView from './CameraView.svelte';
   import ScriptText from './ScriptText.svelte';
 
@@ -26,6 +27,8 @@
   let { kiosk = false }: { kiosk?: boolean } = $props();
 
   const devices = $derived(Object.values(app.devices).sort((a, b) => displayName(a).localeCompare(displayName(b))));
+  /** Devices with cues, for the Deck Crew notes panel. */
+  const cueDevs = $derived(devices.filter((d) => d.config.kind !== 'music'));
   // Until crew arrange something, show one "Now & next" panel per device.
   const fallback = $derived(defaultPanels(devices));
   const panels = $derived(board.panels ?? fallback);
@@ -242,7 +245,7 @@
 
   /** Notes panel device choice: absent `include` means every device, including later ones. */
   function toggleInclude(p: Panel, id: string, on: boolean) {
-    const all = devices.map((d) => d.config.id);
+    const all = cueDevs.map((d) => d.config.id);
     const cur = new Set(p.include ?? all);
     if (on) cur.add(id);
     else cur.delete(id);
@@ -342,8 +345,12 @@
           </button>
           {#each devices as d (d.config.id)}
             <div class="mdev">{displayName(d)}{onBoard(d.config.id) ? '' : ' · not on the board'}</div>
-            <button onclick={() => add('crew', d.config.id)}><strong>Now &amp; next</strong><span class="dim">Running, standby and the cues after</span></button>
-            <button onclick={() => add('cues', d.config.id)}><strong>Cue list</strong><span class="dim">The whole list, following standby</span></button>
+            {#if d.config.kind === 'music'}
+              <button onclick={() => add('crew', d.config.id)}><strong>Now playing</strong><span class="dim">The track, artist and time left</span></button>
+            {:else}
+              <button onclick={() => add('crew', d.config.id)}><strong>Now &amp; next</strong><span class="dim">Running, standby and the cues after</span></button>
+              <button onclick={() => add('cues', d.config.id)}><strong>Cue list</strong><span class="dim">The whole list, following standby</span></button>
+            {/if}
           {/each}
           {#if app.script}
             <button onclick={() => add('script')}><strong>Script</strong><span class="dim">Follows the show to the last cue</span></button>
@@ -446,7 +453,7 @@
         style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
         style:height={narrow ? stackHeight(p) : `${(p.h / ROWS) * 100}%`}
         class:campanel={camPanel}
-        aria-label={all ? 'Deck Crew notes' : scriptPanel ? 'Script' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${kindLabel(p.kind)}`}
+        aria-label={all ? 'Deck Crew notes' : scriptPanel ? 'Script' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${d?.config.kind === 'music' ? 'Now playing' : kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
         <div
@@ -457,7 +464,7 @@
           title={board.arranging ? 'Drag to move; arrow keys move, Shift+arrows resize' : ''}
         >
           {#if all}
-            <span class="pname">Deck Crew notes{p.include ? ` · ${p.include.length} of ${devices.length} devices` : ''}</span>
+            <span class="pname">Deck Crew notes{p.include ? ` · ${p.include.length} of ${cueDevs.length} devices` : ''}</span>
           {:else if scriptPanel}
             <span class="pname">{app.script?.title || 'Script'}</span>
           {:else if camPanel}
@@ -475,9 +482,11 @@
             <span class="pname dim">Device no longer available</span>
           {/if}
           {#if board.arranging}
-            <select bind:value={() => p.kind, (k) => setKind(p, k)} aria-label="What this panel shows">
-              {#each kindsFor(p) as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
-            </select>
+            {#if d?.config.kind !== 'music'}
+              <select bind:value={() => p.kind, (k) => setKind(p, k)} aria-label="What this panel shows">
+                {#each kindsFor(p) as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
+              </select>
+            {/if}
             {#if camPanel}
               <select bind:value={p.cameraId} aria-label="Camera shown">
                 {#each app.cameras as c (c.id)}<option value={c.id}>{cameraName(c)}</option>{/each}
@@ -495,7 +504,7 @@
               <details class="pick">
                 <summary>Devices</summary>
                 <div class="pickmenu">
-                  {#each devices as o (o.config.id)}
+                  {#each cueDevs as o (o.config.id)}
                     <label>
                       <input type="checkbox" checked={!p.include || p.include.includes(o.config.id)} onchange={(e) => toggleInclude(p, o.config.id, e.currentTarget.checked)} />
                       {displayName(o)}
@@ -515,7 +524,7 @@
               <select bind:value={p.deviceId} aria-label="Device shown">
                 {#each devices as o (o.config.id)}<option value={o.config.id}>{displayName(o)}</option>{/each}
               </select>
-              {#if p.kind === 'crew'}
+              {#if p.kind === 'crew' && d?.config.kind !== 'music'}
                 <select bind:value={() => p.upcoming ?? DEFAULT_UPCOMING, (v) => (p.upcoming = Number(v))} aria-label="Cues listed under Up next" title="Cues listed under Up next">
                   {#each [1, 2, 3, 4, 5, 6, 7, 8, 10] as n (n)}<option value={n}>Next {n}</option>{/each}
                 </select>
@@ -527,14 +536,14 @@
             {/if}
             <button class="icon" title="Remove panel" aria-label="Remove panel" onclick={() => removePanel(p.id)}>✕</button>
           {:else}
-            <span class="kind">{kindLabel(p.kind)}</span>
+            <span class="kind">{d?.config.kind === 'music' ? 'Now playing' : kindLabel(p.kind)}</span>
           {/if}
         </div>
         {#if d && d.status.state !== 'live' && d.status.state !== 'off'}
           <div class="lost">Connection lost: showing the last known state.</div>
         {/if}
         <div class="pbody">
-          {#if all}<StageCrewNotes panel={p} {devices} />
+          {#if all}<StageCrewNotes panel={p} devices={cueDevs} />
           {:else if scriptPanel}
             {#if app.script}
               <ScriptText script={app.script} marks={app.marks} live={app.scriptLive} line={app.scriptLive.line ?? null} compact follow />
@@ -544,7 +553,8 @@
           {:else if camPanel}
             {#if p.cameraId}<CameraView cameraId={p.cameraId} />{/if}
           {:else if d}
-            {#if p.kind === 'cues'}<StageCues device={d} />
+            {#if d.config.kind === 'music'}<NowPlaying device={d} />
+            {:else if p.kind === 'cues'}<StageCues device={d} />
             {:else}<StageCrew device={d} upcoming={p.upcoming ?? DEFAULT_UPCOMING} bind:split={() => p.split, (v) => setSplit(p, v)} />{/if}
           {/if}
         </div>

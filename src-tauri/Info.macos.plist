@@ -4,11 +4,15 @@
      Sparkle auto-update: the feed is the appcast.xml attached to the latest
      GitHub release (written by scripts/build-mac.sh). Updates are signed with
      the EdDSA key in the login keychain, account "theatershowview".
-     NSCameraUsageDescription: USB cameras used as show cameras. -->
+     NSCameraUsageDescription: USB cameras used as show cameras.
+     NSAppleEventsUsageDescription: the Music device reads what Apple Music is
+     playing (src/music.rs in cueview-core). -->
 <plist version="1.0">
 <dict>
   <key>NSCameraUsageDescription</key>
   <string>Theater Show View sends the picture from a USB camera on this Mac to the apps watching it.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Theater Show View shows the track Apple Music is playing (title, artist and time left) to the crew. It never plays, pauses or changes anything in Music.</string>
   <key>SUFeedURL</key>
   <string>https://github.com/ericdano/Theater-Show-View/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key>

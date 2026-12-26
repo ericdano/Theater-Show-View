@@ -3,7 +3,7 @@
     addDevice, app, canEdit, confirmRemoveDevice, deviceGroups, displayName, editDevice, foundKey, hiddenFound, hideFound,
     kindLabel, leaveDemo, managesShows, canSaveShow, networkHint, newShow, openShow, rescan, saveShow, saveShowAs, select,
   } from './store.svelte';
-  import type { Device, DeviceKind } from './types';
+  import type { Device, DeviceKind, MusicLive } from './types';
   import { layout } from './layout.svelte';
   import ServerInfo from './ServerInfo.svelte';
   import CamerasList from './CamerasList.svelte';
@@ -68,9 +68,17 @@
     return `Retrying in ${Math.ceil(s.retryInMs / 1000)}s`;
   }
 
+  /** A Music device's line: what's playing. */
+  function musicText(d: Device) {
+    const l = d.live as MusicLive | null;
+    if (!l) return 'Waiting';
+    if (l.state === 'playing' || l.state === 'paused') return `${l.state === 'paused' ? 'Paused: ' : ''}${l.title || 'Untitled'}`;
+    return { closed: 'Music isn’t open', stopped: 'Nothing playing', denied: 'Not allowed: see Music', unavailable: 'Not available', error: 'Can’t read' }[l.state] ?? '';
+  }
+
   async function submit(e: Event) {
     e.preventDefault();
-    await addDevice(kind, host, port, undefined, group);
+    await addDevice(kind, kind === 'music' ? 'localhost' : host, kind === 'music' ? undefined : port, undefined, group);
     if (!app.error) {
       adding = false;
       host = '';
@@ -177,9 +185,14 @@
         <option value="qlab">QLab</option>
         <option value="eos">ETC Eos</option>
         <option value="theatremix">TheatreMix</option>
+        <option value="music">Music on the show computer</option>
       </select>
-      <input placeholder="IP address or hostname" bind:value={host} required />
-      <input type="number" placeholder={`Port (${{ qlab: 53000, eos: 3037, theatremix: 32000 }[kind]})`} bind:value={port} />
+      {#if kind === 'music'}
+        <p class="addhint">Shows what Apple Music is playing on {app.status?.settings.mode === 'client' ? 'the computer this app is connected to' : 'this computer'} (on Windows, any player). Read-only.</p>
+      {:else}
+        <input placeholder="IP address or hostname" bind:value={host} required />
+        <input type="number" placeholder={`Port (${{ qlab: 53000, eos: 3037, theatremix: 32000 }[kind]})`} bind:value={port} />
+      {/if}
       <input placeholder="Group (optional), e.g. Main Stage" bind:value={group} list="device-groups" />
       <div class="row">
         <button type="button" onclick={() => (adding = false)}>Cancel</button>
@@ -223,7 +236,7 @@
               <span class="text">
                 <span class="name">{displayName(d)}</span>
                 <span class="sub">
-                  {kindLabel(d.config.kind)} · {app.status?.demo ? 'simulated' : d.config.host} · {statusText(d.status)}
+                  {kindLabel(d.config.kind)} · {app.status?.demo ? 'simulated' : d.config.kind === 'music' ? 'show computer' : d.config.host} · {d.config.kind === 'music' && d.status.state === 'live' ? musicText(d) : statusText(d.status)}
                 </span>
                 {#if d.status.state !== 'live' && d.status.detail}
                   <span class="sub err">{d.status.detail}</span>
@@ -284,6 +297,7 @@
 {/if}
 
 <style>
+  .addhint { margin: 0; font-size: 12px; color: var(--dim); line-height: 1.4; }
   .show { position: relative; display: flex; align-items: center; gap: 6px; margin: 0 8px 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
   .show-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
   .show-label { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }

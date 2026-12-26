@@ -101,7 +101,8 @@
   const dock = $derived(narrow ? 'bottom' : layout.notesDock);
   const side = $derived(dock === 'left' || dock === 'right');
   const notesFirst = $derived(dock === 'left' || dock === 'top');
-  const showNotes = $derived(!!device && layout.notesVisible);
+  // Music has no cues, so no notes.
+  const showNotes = $derived(!!device && device.config.kind !== 'music' && layout.notesVisible);
 </script>
 
 {#snippet notes()}

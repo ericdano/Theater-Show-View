@@ -321,6 +321,7 @@ pub async fn probe(ip: Ipv4Addr, kind: DeviceKind) -> Option<String> {
         DeviceKind::Qlab => msg("/workspaces", vec![]),
         DeviceKind::Eos => msg("/eos/ping", vec![]),
         DeviceKind::Theatremix => return None, // UDP: see theatremix_sweep
+        DeviceKind::Music => return None,      // on this computer, never found on the network
     };
     s.write_all(&slip_encode(&hello)).await.ok()?;
     let mut dec = SlipDecoder::default();

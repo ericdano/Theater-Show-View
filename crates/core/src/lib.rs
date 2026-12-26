@@ -24,6 +24,7 @@ pub mod demo;
 pub mod device;
 pub mod discovery;
 pub mod eos;
+pub mod music;
 pub mod net;
 pub mod notes;
 pub mod osc;

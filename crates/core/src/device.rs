@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 
 use crate::notes::Notes;
 use crate::osc::{SlipDecoder, flatten, slip_encode};
-use crate::{Emit, eos, qlab, tmix};
+use crate::{Emit, eos, music, qlab, tmix};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,6 +35,8 @@ pub enum DeviceKind {
     Qlab,
     Eos,
     Theatremix,
+    /// What Apple Music (or the system's media player) plays on this computer.
+    Music,
 }
 
 impl DeviceKind {
@@ -43,6 +45,7 @@ impl DeviceKind {
             DeviceKind::Qlab => 53000,
             DeviceKind::Eos => 3037,
             DeviceKind::Theatremix => 32000,
+            DeviceKind::Music => 0,
         }
     }
     pub fn label(self) -> &'static str {
@@ -50,7 +53,12 @@ impl DeviceKind {
             DeviceKind::Qlab => "QLab",
             DeviceKind::Eos => "ETC Eos",
             DeviceKind::Theatremix => "TheatreMix",
+            DeviceKind::Music => "Music",
         }
+    }
+    /// On this computer: no network connection.
+    pub fn local(self) -> bool {
+        matches!(self, DeviceKind::Music)
     }
     /// OSC over UDP datagrams rather than SLIP-framed TCP.
     pub fn udp(self) -> bool {
@@ -218,6 +226,7 @@ pub fn make_protocol(cfg: &DeviceConfig) -> Box<dyn Protocol> {
         DeviceKind::Qlab => Box::new(qlab::Qlab::new(cfg)),
         DeviceKind::Eos => Box::new(eos::Eos::new(cfg)),
         DeviceKind::Theatremix => Box::new(tmix::TheatreMix::new(cfg)),
+        DeviceKind::Music => Box::new(music::Music::new(cfg)),
     }
 }
 
@@ -226,6 +235,8 @@ enum Link {
     Tcp { rd: OwnedReadHalf, wr: OwnedWriteHalf, decoder: SlipDecoder },
     /// Connected to the device's address, so only its datagrams arrive.
     Udp(UdpSocket),
+    /// On this computer (Music): nothing to send or receive.
+    Local,
 }
 
 impl Link {
@@ -267,6 +278,7 @@ impl Link {
                 }
                 Ok(())
             }
+            Link::Local => Ok(()),
         }
     }
 
@@ -289,6 +301,7 @@ impl Link {
                 // e.g. "connection refused" when nothing listens on the port.
                 Err(e) => Err(format!("receive failed: {e}")),
             },
+            Link::Local => std::future::pending().await,
         }
     }
 }
@@ -351,7 +364,8 @@ impl Runner {
             }
             self.set_status(DeviceStatus::connecting(attempt, detail.clone()));
             self.reached_live = false;
-            let end = match Link::open(&self.cfg.host, self.cfg.port, self.cfg.kind.udp()).await {
+            let opened = if self.cfg.kind.local() { Ok(Link::Local) } else { Link::open(&self.cfg.host, self.cfg.port, self.cfg.kind.udp()).await };
+            let end = match opened {
                 Ok(link) => self.session(link).await,
                 Err(e) => SessionEnd::Lost(e),
             };
@@ -637,9 +651,14 @@ impl DeviceManager {
     }
 
     pub fn add(&self, kind: DeviceKind, host: String, port: Option<u16>, name: String, group: String) -> Result<DeviceSnapshot, String> {
-        let host = host.trim().to_string();
+        // A Music device reads this computer: it has no address of its own.
+        let host = if kind.local() { "localhost".to_string() } else { host.trim().to_string() };
         check_host(&host)?;
-        if self.find(kind, &host).is_some() {
+        if kind.local() {
+            if self.shared.lock().unwrap().values().any(|s| s.config.kind == kind) {
+                return Err(format!("{} is already added", kind.label()));
+            }
+        } else if self.find(kind, &host).is_some() {
             return Err(format!("{} at {host} is already added", kind.label()));
         }
         let cfg = DeviceConfig {

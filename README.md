@@ -15,6 +15,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **QLab 4 & 5**: workspaces (with passcodes), cue lists, groups, playhead, running cues with elapsed and remaining time, colors, cue notes.
 - **ETC Eos**: every cue list, active and pending cue, times, follow/hang, mark/block/assert flags, cue notes.
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
+- **Music**: what Apple Music is playing on the show computer (on Windows, any player): title, artist and time left, for preshow and intermission music. See [Music](#music).
 - **Cameras**: live video from RTSP cameras (H.264), or from USB webcams plugged into the server computer (Mac or Windows), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
 - **TV screens**: any web browser, such as a Raspberry Pi or a Linux stick PC behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
 - **Script**: import the script (PDF or Word) on the computer, mark it with QLab, Eos and TheatreMix cues, and it follows the show as cues fire, or as one app follows it line by line. See [Script](#script).
@@ -169,7 +170,20 @@ Notes added or edited on iPads and iPhones are stored by the server (the compute
 
 **Try the demo** on the connect screen (or **Settings ▸ Demo show**) runs a simulated QLab workspace and Eos console inside the app, on the loopback interface, with a short scripted show and Deck Crew notes. It uses the normal device connections, so everything works as with real equipment, but nothing touches the network and nothing is saved. It's there for App Review and for trying the app; see `crates/core/src/demo.rs`.
 
-## TheatreMix
+## Music
+
+Crew can see what's playing for preshow, intermission and bows: the track, the artist and the time left, with a progress bar. In Stage view or on a TV screen, they can see "Last song before places, 1:42 left".
+
+1. In the device list, **＋** (add a device) ▸ **Music on the show computer**.
+2. In Stage view, **Arrange ▸ ＋ Add panel ▸ Music ▸ Now playing**. A new Stage view board gets one automatically.
+
+- **The music has to play on the show computer**: the Mac or Windows computer running Theater Show View (the app, or `theatershowview-server`). Apps and TV screens connected to it all see it.
+- **Mac**: Apple Music (iTunes on Macs older than macOS 10.15). The first time, macOS asks whether Theater Show View may control Music: choose **OK**. To change your mind, use **System Settings ▸ Privacy & Security ▸ Automation**. For the headless server, the question is asked for the program that starts it (Terminal, for example). Theater Show View never opens Music: when Music is closed, the panel says so.
+- **Windows**: whatever Windows lists as playing (the player in the volume pop-up): the Apple Music app, iTunes, Spotify, and most others. No permission is needed.
+- **Read-only**, like everything else: Theater Show View never plays, pauses or skips.
+- Turn it off with **Turn off** at the top of its view, or remove it from the device list.
+
+
 
 Theater Show View uses TheatreMix's OSC API (UDP port 32000, nothing to turn on). It only listens: it never fires, moves or edits cues.
 
