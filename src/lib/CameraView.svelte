@@ -16,6 +16,9 @@
   const exists = $derived(!!camera);
 
   let video: HTMLVideoElement | undefined = $state();
+  /** The camera's paired audio source (sound is off until tapped, except on TV screens). */
+  const audioId = $derived(camera?.audio && app.audio.some((a) => a.id === camera.audio) ? camera.audio : '');
+  let muted = $state(!app.kiosk);
   /** Frames are arriving. */
   let playing = $state(false);
   /** Why there is no picture, from this side (the camera's own problems come from its status). */
@@ -54,10 +57,21 @@
     const conn = new RTCPeerConnection({ iceServers: [] });
     pc = conn;
     conn.addTransceiver('video', { direction: 'recvonly' });
+    if (untrack(() => audioId)) conn.addTransceiver('audio', { direction: 'recvonly' });
     conn.ontrack = (e) => {
       if (gen !== generation || !video) return;
-      video.srcObject = e.streams[0] ?? new MediaStream([e.track]);
-      video.play().catch(() => {});
+      // Video and sound arrive as separate tracks: play them together.
+      const cur = video.srcObject instanceof MediaStream ? video.srcObject : null;
+      if (cur && cur.getTracks().some((t) => t.readyState === 'live')) cur.addTrack(e.track);
+      else video.srcObject = new MediaStream([e.track]);
+      video.play().catch(() => {
+        // A TV screen whose browser doesn't allow sound on its own: play silently.
+        if (video && !video.muted) {
+          muted = true;
+          video.muted = true;
+          video.play().catch(() => {});
+        }
+      });
     };
     let lostTimer: ReturnType<typeof setTimeout> | undefined;
     conn.onconnectionstatechange = () => {
@@ -95,6 +109,7 @@
   );
   $effect(() => {
     void cameraId;
+    void audioId;
     if (!live || !exists) {
       untrack(close);
       return;
@@ -116,6 +131,18 @@
     document.addEventListener('visibilitychange', vis);
     return () => document.removeEventListener('visibilitychange', vis);
   });
+
+  $effect(() => {
+    if (video) video.muted = muted;
+  });
+
+  function toggleSound() {
+    muted = !muted;
+    if (video) {
+      video.muted = muted;
+      video.play().catch(() => {});
+    }
+  }
 
   onDestroy(() => {
     stopped = true;
@@ -139,7 +166,7 @@
   <!-- svelte-ignore a11y_media_has_caption -->
   <video
     bind:this={video}
-    muted
+    {muted}
     autoplay
     playsinline
     disablepictureinpicture
@@ -151,6 +178,11 @@
   {#if !playing}
     <div class="msg"><span>{message}</span></div>
   {/if}
+  {#if audioId && playing}
+    <button class="sound" class:off={muted} onclick={toggleSound} aria-pressed={!muted} title={muted ? 'Turn the sound on' : 'Turn the sound off'} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'}>
+      {muted ? '🔇' : '🔊'}
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -158,5 +190,7 @@
   /* contain: the whole picture, in its own shape, as large as the panel allows. */
   video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
   video.hidden { visibility: hidden; }
+  .sound { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; padding: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.25); font-size: 16px; }
+  .sound.off { opacity: 0.85; }
   .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center; color: #a8a8ac; font-size: 13px; }
 </style>

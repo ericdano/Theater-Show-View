@@ -214,7 +214,53 @@ export interface Camera {
   hasPassword: boolean;
   /** A USB camera on the computer running the show, instead of an RTSP address. */
   usb?: UsbSource;
+  /** The audio source heard with this camera (empty or absent: none). */
+  audio?: string;
   status: CameraStatus;
+}
+
+/** The input an audio source captures, on the computer running the show. */
+export interface AudioInput {
+  /** The system's id for the input; empty = the computer's default input. */
+  device: string;
+  deviceName: string;
+  /** One channel (0 = the first), or null for every channel mixed to mono. */
+  channel: number | null;
+}
+
+export interface AudioStatus {
+  /** idle: nobody listening · starting · live · waiting: retrying after an error · unavailable */
+  state: 'idle' | 'starting' | 'live' | 'waiting' | 'unavailable';
+  detail: string;
+  listeners: number;
+  /** Sending into TheaterTalk: off · connecting · live · waiting */
+  talk: 'off' | 'connecting' | 'live' | 'waiting';
+  talkDetail: string;
+}
+
+/** A TheaterTalk server and channel an audio source is sent into. */
+export interface TalkInfo {
+  host: string;
+  port: number;
+  channel: string;
+  hasPassword: boolean;
+}
+
+/** A feed from the booth (or any input) on the computer running the show. */
+export interface AudioSource {
+  id: string;
+  name: string;
+  input: AudioInput;
+  /** Opus bits a second. */
+  bitrate: number;
+  talk?: TalkInfo;
+  status: AudioStatus;
+}
+
+export interface AudioInputs {
+  /** False when the computer running the show can't capture audio (only Mac and Windows can). */
+  supported: boolean;
+  devices: { id: string; name: string; channels: number; default: boolean }[];
 }
 
 export interface UsbSource {

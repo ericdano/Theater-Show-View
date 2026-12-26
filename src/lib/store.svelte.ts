@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   Crew,
-  ActiveNote, AppStatus, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
+  ActiveNote, AppStatus, AudioInput, AudioInputs, AudioSource, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
   ShowInfo, Script, CueMark, ScriptLive, ScriptState, UsbCameras, UsbSource,
 } from './types';
 
@@ -21,6 +21,10 @@ export const app = $state({
   devices: {} as Record<string, Device>,
   /** RTSP and USB cameras, in the order they were added. */
   cameras: [] as Camera[],
+  /** Audio sources (booth feeds) on the computer running the show. */
+  audio: [] as AudioSource[],
+  /** The computer running the show can capture audio (Mac and Windows). */
+  audioSupported: false,
   /** Stage view boards saved on the server for TV screens, by name. */
   boards: [] as ServerBoard[],
   /** The show's script (null: none imported yet) and its cue marks. */
@@ -75,6 +79,8 @@ export interface EngineState {
   cameras?: Camera[];
   /** Absent from servers older than TV screens. */
   boards?: ServerBoard[];
+  /** Absent from servers older than audio sources. */
+  audio?: { supported: boolean; sources: AudioSource[] };
   /** Absent from servers older than show files. */
   show?: ShowInfo;
   /** Absent from servers older than scripts. */
@@ -83,6 +89,8 @@ export interface EngineState {
 
 export function applyState(s: EngineState) {
   app.cameras = s.cameras ?? [];
+  app.audio = s.audio?.sources ?? [];
+  app.audioSupported = s.audio?.supported ?? false;
   app.boards = s.boards ?? [];
   app.show = s.show ?? null;
   app.script = s.script?.script ?? null;
@@ -136,6 +144,8 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
   'notes-changed': (p: { notes: Note[] }) => (app.notes = p.notes),
   'notes-active': (p: { active: Record<string, ActiveNote> }) => (app.active = p.active),
   cameras: (p: { cameras: Camera[] }) => (app.cameras = p.cameras),
+  'audio-sources': (p: { sources: AudioSource[] }) => (app.audio = p.sources),
+  'audio-level': (p: { id: string; db: number }) => (audioLevels[p.id] = { db: p.db, at: Date.now() }),
   boards: (p: { boards: ServerBoard[] }) => (app.boards = p.boards),
   show: (p: ShowInfo) => {
     app.show = p;
@@ -300,6 +310,32 @@ export async function confirmRemoveCamera(c: Camera) {
     await call('remove_camera', { id: c.id });
   }
 }
+
+/** Input levels of audio sources while they capture (dBFS, -60 = silence), for meters. */
+export const audioLevels = $state<Record<string, { db: number; at: number }>>({});
+
+export const listAudioInputs = () => call<AudioInputs>('list_audio_inputs');
+export interface TalkEdit {
+  host: string;
+  port: number;
+  channel: string;
+  /** null keeps the saved password. */
+  password: string | null;
+}
+export const addAudioSource = (name: string, input: AudioInput, bitrate: number, talk: TalkEdit | null) =>
+  call<AudioSource>('add_audio_source', { name, input, bitrate, talk });
+export const updateAudioSource = (id: string, name: string, input: AudioInput, bitrate: number, talk: TalkEdit | null) =>
+  call('update_audio_source', { id, name, input, bitrate, talk });
+export async function confirmRemoveAudioSource(a: AudioSource) {
+  if (await confirmAction(`Remove the audio source ${a.name}? Anyone listening loses the sound.`, 'Remove')) {
+    await call('remove_audio_source', { id: a.id });
+  }
+}
+/** Hear an audio source with a camera ('' = none). */
+export const setCameraAudio = (id: string, audio: string) => call('set_camera_audio', { id, audio });
+/** Ask the server (or this app) to send an audio source: WebRTC offer in, answer out. Throws on failure. */
+export const listenAudio = (id: string, offer: string) =>
+  rpc({ cmd: 'listen_audio', id, offer }) as Promise<{ session: string; answer: string }>;
 
 export const cameraName = (c: Camera) => c.name || c.usb?.deviceName || c.url.replace(/^rtsp:\/\//, '');
 

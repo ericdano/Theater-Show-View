@@ -1,0 +1,29 @@
+[package]
+name = "mumble-core"
+description = "Mumble protocol client core (from TheaterTalk): control channel, voice transport, OCB2-AES128 crypto"
+version = "0.3.0"
+edition.workspace = true
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+tokio = { workspace = true }
+socket2 = { version = "0.6", features = ["all"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "1"
+prost = "0.14"
+aes = "0.8"
+rcgen = "0.14"
+sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "2"
+tracing = "0.1"
+
+[build-dependencies]
+prost-build = "0.14"
+protox = "0.10"
+
+[target.'cfg(any(target_os = "ios", target_os = "tvos", target_os = "watchos", target_os = "visionos"))'.dependencies]
+libc = "0.2"

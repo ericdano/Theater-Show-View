@@ -11,7 +11,7 @@
 <script lang="ts">
   import { app, cameraName, canEdit, confirmAction, crewTitle, currentScope, displayName, removeServerBoard, saveServerBoard } from './store.svelte';
   import {
-    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, isScript, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
+    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, isListen, isScript, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
     parseBoardLayout, raise, removePanel, resetBoard, saveBoard, sameLayout, useBoardLayout, type Panel, type PanelKind,
   } from './stage.svelte';
   import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, useLook, usePreset } from './stageLook.svelte';
@@ -21,6 +21,7 @@
   import StageCrewNotes from './StageCrewNotes.svelte';
   import NowPlaying from './NowPlaying.svelte';
   import CameraView from './CameraView.svelte';
+  import ListenView from './ListenView.svelte';
   import ScriptText from './ScriptText.svelte';
 
   /** A TV screen: the board only, no controls, nothing saved on this device. */
@@ -234,8 +235,8 @@
   }
 
   let freshTimer: ReturnType<typeof setTimeout> | undefined;
-  function add(kind: PanelKind, deviceId = '', cameraId?: string) {
-    fresh = addPanel(devices, deviceId, kind, cameraId);
+  function add(kind: PanelKind, deviceId = '', cameraId?: string, audioId?: string) {
+    fresh = addPanel(devices, deviceId, kind, cameraId, audioId);
     if (cameraId) {
       const p = board.panels?.find((o) => o.id === fresh);
       if (p) fitPicture(p);
@@ -250,11 +251,18 @@
     p.kind = k;
     if (isCamera(k)) {
       if (!app.cameras.some((c) => c.id === p.cameraId)) p.cameraId = app.cameras[0]?.id;
+    } else if (isListen(k)) {
+      if (!app.audio.some((a) => a.id === p.audioId)) p.audioId = app.audio[0]?.id;
     } else if (!coversDevices(k) && !isScript(k) && !app.devices[p.deviceId]) p.deviceId = devices[0]?.config.id ?? '';
   }
   /** Panel kinds offered for a panel: Camera only when there are cameras, Script only with a script. */
   const kindsFor = (p: Panel) =>
-    PANEL_KINDS.filter((k) => (!k.camera || app.cameras.length || isCamera(p.kind)) && (!k.script || app.script || isScript(p.kind)));
+    PANEL_KINDS.filter(
+      (k) =>
+        (!k.camera || app.cameras.length || isCamera(p.kind)) &&
+        (!k.script || app.script || isScript(p.kind)) &&
+        (!k.audio || app.audio.length || isListen(p.kind)),
+    );
 
   /** Notes panel device choice: absent `include` means every device, including later ones. */
   function toggleInclude(p: Panel, id: string, on: boolean) {
@@ -368,6 +376,12 @@
           {#if app.script}
             <button onclick={() => add('script')}><strong>Script</strong><span class="dim">Follows the show to the last cue</span></button>
           {/if}
+          {#if app.audio.length}
+            <div class="mdev">Audio</div>
+            {#each app.audio as a (a.id)}
+              <button onclick={() => add('listen', '', undefined, a.id)}><strong>Listen: {a.name}</strong><span class="dim">Sound, with a volume control</span></button>
+            {/each}
+          {/if}
           {#if app.cameras.length}
             <div class="mdev">Cameras</div>
             {#each app.cameras as c (c.id)}
@@ -463,7 +477,9 @@
       {@const camPanel = isCamera(p.kind)}
       {@const cam = camPanel ? app.cameras.find((c) => c.id === p.cameraId) : undefined}
       {@const scriptPanel = isScript(p.kind)}
-      {@const d = all || camPanel || scriptPanel ? undefined : app.devices[p.deviceId]}
+      {@const listenPanel = isListen(p.kind)}
+      {@const src = listenPanel ? app.audio.find((a) => a.id === p.audioId) : undefined}
+      {@const d = all || camPanel || scriptPanel || listenPanel ? undefined : app.devices[p.deviceId]}
       <section
         class="panel"
         class:dragging={dragging === p.id}
@@ -474,7 +490,7 @@
         style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
         style:height={narrow ? stackHeight(p) : `${(p.h / ROWS) * 100}%`}
         class:campanel={camPanel}
-        aria-label={all ? 'Deck Crew notes' : scriptPanel ? 'Script' : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${d?.config.kind === 'music' ? 'Now playing' : kindLabel(p.kind)}`}
+        aria-label={all ? 'Deck Crew notes' : scriptPanel ? 'Script' : listenPanel ? `Listen: ${src?.name ?? 'removed'}` : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${d?.config.kind === 'music' ? 'Now playing' : kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
         <div
@@ -488,6 +504,13 @@
             <span class="pname">Deck Crew notes{p.include ? ` · ${p.include.length} of ${cueDevs.length} devices` : ''}</span>
           {:else if scriptPanel}
             <span class="pname">{app.script?.title || 'Script'}</span>
+          {:else if listenPanel}
+            {#if src}
+              <span class="dot {src.status.state === 'live' ? 'live' : src.status.state === 'waiting' ? 'waiting' : 'connecting'}" title={src.status.detail || src.status.state}></span>
+              <span class="pname">{src.name}</span>
+            {:else}
+              <span class="pname dim">Audio source no longer available</span>
+            {/if}
           {:else if camPanel}
             {#if cam}
               {@const st = cam.status.state}
@@ -515,6 +538,10 @@
               {#if !narrow}
                 <button class="fit" disabled={!pictureSize(p)} title={pictureSize(p) ? "Make the panel the picture's shape" : 'Available once the picture has arrived'} onclick={() => fitPicture(p)}>Fit</button>
               {/if}
+            {:else if listenPanel}
+              <select bind:value={p.audioId} aria-label="Audio source played">
+                {#each app.audio as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+              </select>
             {:else if scriptPanel}
               <!-- Nothing to choose: there is one script. -->
             {:else if all}
@@ -573,6 +600,8 @@
             {/if}
           {:else if camPanel}
             {#if p.cameraId}<CameraView cameraId={p.cameraId} />{/if}
+          {:else if listenPanel}
+            {#if p.audioId}<ListenView audioId={p.audioId} big autostart={kiosk} />{/if}
           {:else if d}
             {#if d.config.kind === 'music'}<NowPlaying device={d} />
             {:else if p.kind === 'cues'}<StageCues device={d} />

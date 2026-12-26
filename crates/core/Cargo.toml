@@ -29,6 +29,13 @@ pdf_oxide = { version = "0.3.78", default-features = false, optional = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 quick-xml = { version = "0.42", optional = true }
 
+# Audio sources (a booth feed) on the computer running the engine: captured,
+# encoded to Opus and relayed to apps and to TheaterTalk (see src/audio).
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+cpal = "0.18"
+opus = "0.4"
+mumble-core = { path = "../mumble-core" }
+
 # USB cameras on the computer running the engine: captured and encoded to H.264
 # by the system (see src/usbcam). Mac: AVFoundation + VideoToolbox.
 [target.'cfg(target_os = "macos")'.dependencies]

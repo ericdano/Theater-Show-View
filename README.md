@@ -19,6 +19,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **TheatreMix**: show name and each cue as it fires (number, text, colour), with a list of what fired this session. See [TheatreMix](#theatremix).
 - **Music**: what Apple Music is playing on the show computer (on Windows, any player): title, artist and time left, for preshow and intermission music. See [Music](#music).
 - **Cameras**: live video from RTSP cameras (H.264), or from USB webcams plugged into the server computer (Mac or Windows), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
+- **Audio**: a feed from the booth (or any audio input on the server computer, Mac or Windows) for the crew to listen to: on its own in a Listen panel, with a camera's picture, and in TheaterTalk so phones hear it with the screen locked. See [Audio](#audio).
 - **TV screens**: any web browser, such as a Raspberry Pi or a Linux stick PC behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
 - **Script**: import the script (PDF or Word) on the computer, mark it with QLab, Eos and TheatreMix cues, and it follows the show as cues fire, or as one app follows it line by line. See [Script](#script).
 - **Menus and text size**: on Mac and Windows, the File menu has New, Open, Save and Save As for shows and Import Script; the View menu goes to the script, Stage view and Deck Crew notes, follows the script, and makes text bigger or smaller (⌘+ and ⌘−, Ctrl on Windows). Text size is also in Settings ▸ On this device, on every app, including the iPad.
@@ -208,7 +209,7 @@ Add an RTSP camera under **Cameras** in the device list (＋, edit passcode): a 
 - **Video goes over UDP**, on the server's port number (47100 by default). Between routed networks, allow UDP 47100 to the server as well as TCP.
 - **Each watching app gets its own copy**, so ten iPads on a 2 Mbps stream use about 20 Mbps of Wi-Fi.
 - **The camera password stays on the server.** Apps see the camera's address without it.
-- There's no sound.
+- Cameras' own sound isn't relayed. To hear the stage with a camera, pair the camera with an [audio source](#audio) (the camera's ✎ form ▸ **Sound**).
 
 ### USB cameras
 
@@ -222,6 +223,24 @@ A webcam plugged into the computer running the show (a Logitech C920, say) can b
 - Unplugging the camera shows "That camera isn't plugged in"; plug it into the same port and it carries on.
 
 The app's own server mode (*Act as a Theater Show View server*) relays cameras the same way, and a desktop app on its own can show cameras too.
+
+## Audio
+
+Send a feed from the booth (an aux or matrix send from the sound desk into an audio interface on the server computer, say) to the crew. Add it under **Audio** in the device list (＋, edit passcode): a name, the input, which of its channels (one, or all mixed), and the quality. 🎧 next to a source listens to it.
+
+- **Listen panels**: crew add one to Stage view with **Arrange ▸ Add panel ▸ Listen**. Browsers play sound only after a tap, so the panel starts with ▶; it has a level meter and a volume control.
+- **With a camera**: in a camera's ✎ form, choose **Sound**. Its Stage view panel then gets a 🔇/🔊 button; sound starts off.
+- **TV screens** play Listen panels and camera sound by themselves (`linux-tv.sh` sets up the browser to allow it).
+- **TheaterTalk**: tick **Also send it into TheaterTalk** and give the TheaterTalk server's address and a channel (make the channel on that server first). The source joins the channel as a user with its own name, so anyone in the channel hears it in the TheaterTalk app, **even with the phone locked**, or in any Mumble app. The server's certificate is trusted the first time it connects; if it changes later, set the server again.
+- **Test tone**: a beep, at the bottom of the input list, to check listening works backstage without the sound desk.
+
+How it works:
+
+- **The server encodes each source once to Opus** (48 kHz, mono) and sends it over WebRTC, on the same UDP port as cameras. 24 kbit/s is plenty for speech; 64–96 kbit/s for music. Each listener gets its own copy: with packet overhead, 30 listeners on the 40 kbit/s show relay setting use about 2 Mbit/s.
+- **A fraction of a second behind** the desk, close enough to follow the show.
+- **It captures only while someone listens** (and for 15 seconds after), or all the time when it feeds TheaterTalk.
+- **Mac and Windows only.** The Mac asks for microphone access the first time (System Settings ▸ Privacy & Security ▸ Microphone); for `theatershowview-server` the question names the app that started it, such as Terminal. On Windows, allow desktop apps to use the microphone in Settings ▸ Privacy.
+- **Listening is one-way.** Talking back is what TheaterTalk is for.
 
 ## TV screens
 
@@ -304,6 +323,8 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `crates/core/src/video.rs` | Cameras: RTSP in, WebRTC out |
 | `crates/core/src/boards.rs`, `web.rs` | TV screens: boards saved by name; the pages the server serves |
 | `crates/core/src/usbcam/` | USB cameras: capture and H.264 encoding (Mac, Windows) |
+| `crates/core/src/audio/` | Audio sources: capture, Opus encoding, sending into TheaterTalk (Mac, Windows) |
+| `crates/mumble-core/` | Mumble protocol client from TheaterTalk (BSD 3-Clause, see its `LICENSE` and `proto/LICENSE.mumble`) |
 | `src/lib/Kiosk.svelte`, `kiosk.ts` | TV screens: a browser connected straight to the server |
 | `scripts/linux-tv.sh` | Sets up a Raspberry Pi or other small Linux computer as a TV screen (`raspberry-pi-tv.sh` runs it) |
 | `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |
@@ -318,3 +339,5 @@ The iPad and iPhone app is on the [App Store](https://apps.apple.com/us/app/thea
 ## License
 
 Theater Show View is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
+
+`crates/mumble-core` comes from TheaterTalk and is under the BSD 3-Clause licence (its `LICENSE`). It uses the protocol definitions of [Mumble](https://www.mumble.info) and ports parts of its encryption code, under Mumble's BSD 3-Clause licence (`crates/mumble-core/proto/LICENSE.mumble`). Theater Show View is not affiliated with or endorsed by the Mumble project.

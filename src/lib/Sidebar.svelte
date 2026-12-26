@@ -7,6 +7,7 @@
   import { layout } from './layout.svelte';
   import ServerInfo from './ServerInfo.svelte';
   import CamerasList from './CamerasList.svelte';
+  import AudioList from './AudioList.svelte';
 
   let { collapsed = false }: { collapsed?: boolean } = $props();
 
@@ -259,6 +260,7 @@
   {/each}
 
   <CamerasList {manage} />
+  <AudioList {manage} />
 
   {#if manage}
   <h4>On the network</h4>

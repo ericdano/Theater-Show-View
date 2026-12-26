@@ -7,9 +7,9 @@ import type { Device } from './types';
 import { look, parseLook, type Look } from './stageLook.svelte';
 
 /** 'notes' (one device's notes) is no longer offered; saved ones become 'crewnotes'. */
-export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes' | 'camera' | 'script';
+export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes' | 'camera' | 'script' | 'listen';
 
-export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDevices?: boolean; camera?: boolean; script?: boolean }[] = [
+export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDevices?: boolean; camera?: boolean; script?: boolean; audio?: boolean }[] = [
   { kind: 'crew', label: 'Now & next', hint: 'What is running with time left, the cue on standby and the cues after it' },
   { kind: 'cues', label: 'Cue list', hint: 'The cue list, following the cue on standby' },
   {
@@ -20,6 +20,7 @@ export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDev
   },
   { kind: 'camera', label: 'Camera', hint: 'Live video from a camera', camera: true },
   { kind: 'script', label: 'Script', hint: 'The script, following the show', script: true },
+  { kind: 'listen', label: 'Listen', hint: 'Sound from an audio source, such as the booth feed', audio: true },
 ];
 
 /** Panel kinds that aren't tied to one device. */
@@ -28,6 +29,8 @@ export const coversDevices = (k: PanelKind) => PANEL_KINDS.some((o) => o.kind ==
 export const isCamera = (k: PanelKind) => k === 'camera';
 /** Script panels show the show's script, scrolled to the last cue that fired. */
 export const isScript = (k: PanelKind) => k === 'script';
+/** Listen panels play an audio source. */
+export const isListen = (k: PanelKind) => k === 'listen';
 
 export interface Panel {
   id: string;
@@ -55,6 +58,8 @@ export interface Panel {
   stackH?: number;
   /** Camera panels: the camera shown. */
   cameraId?: string;
+  /** Listen panels: the audio source played. */
+  audioId?: string;
 }
 
 export const DEFAULT_UPCOMING = 5;
@@ -242,19 +247,21 @@ export function ensurePanels(devices: Device[]): Panel[] {
  * Add a panel in free space, in front of everything else (a full board puts
  * it top left, over other panels). Returns the new panel's id.
  */
-export function addPanel(devices: Device[], deviceId: string, kind: PanelKind, cameraId?: string): string {
+export function addPanel(devices: Device[], deviceId: string, kind: PanelKind, cameraId?: string, audioId?: string): string {
   const panels = ensurePanels(devices);
   if (coversDevices(kind)) board.notesRemoved = false;
   const id = newId();
   const z = Math.max(0, ...panels.map((o) => o.z ?? 0)) + 1;
   // Try a generous size first, then smaller ones, so it lands in free space.
-  for (const [w, h] of [[12, 12], [8, 8], [8, 6], [MIN_W, MIN_H]] as const) {
+  // A Listen panel needs little room.
+  const sizes = isListen(kind) ? ([[8, 4], [6, 4], [MIN_W, MIN_H]] as const) : ([[12, 12], [8, 8], [8, 6], [MIN_W, MIN_H]] as const);
+  for (const [w, h] of sizes) {
     const spot = findSpot(panels, w, h);
     const free = !panels.some((p) => overlaps({ ...spot, w, h }, p));
     if (free || (w === MIN_W && h === MIN_H)) {
       // No free space: a usable size on top, rather than a tiny one.
-      const [pw, ph] = free ? [w, h] : [8, 8];
-      panels.push({ id, deviceId, kind, ...spot, w: pw, h: ph, split: 0.6, z, ...(cameraId ? { cameraId } : {}) });
+      const [pw, ph] = free ? [w, h] : isListen(kind) ? [8, 4] : [8, 8];
+      panels.push({ id, deviceId, kind, ...spot, w: pw, h: ph, split: 0.6, z, ...(cameraId ? { cameraId } : {}), ...(audioId ? { audioId } : {}) });
       break;
     }
   }

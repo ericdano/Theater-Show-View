@@ -4,7 +4,7 @@
   Crew put cameras on their Stage view with Arrange › Add panel.
 -->
 <script lang="ts">
-  import { addCamera, app, cameraName, confirmRemoveCamera, listUsbCameras, updateCamera } from './store.svelte';
+  import { addCamera, app, cameraName, confirmRemoveCamera, listUsbCameras, setCameraAudio, updateCamera } from './store.svelte';
   import type { Camera, UsbCameras } from './types';
   import CameraView from './CameraView.svelte';
 
@@ -23,6 +23,8 @@
   let usbList = $state<UsbCameras | null>(null);
   let listing = $state(false);
   let previewing = $state<string | null>(null);
+  /** Audio source heard with the camera ('' = none). */
+  let audio = $state('');
   let busy = $state(false);
 
   const editedHasPassword = $derived(!!editing && !!app.cameras.find((c) => c.id === editing)?.hasPassword);
@@ -40,6 +42,7 @@
     kind = c?.usb ? 'usb' : 'rtsp';
     device = c?.usb?.device ?? '';
     height = c?.usb?.height === 720 ? 720 : 1080;
+    audio = c?.audio ?? '';
     if (kind === 'usb') void refreshUsb();
   }
 
@@ -83,11 +86,13 @@
             fps: 30,
           }
         : null;
+    let id = editing;
     if (editing) await updateCamera(editing, name, url, username, password || null, usb);
     else {
       const c = await addCamera(name, url, username, password, usb);
-      if (c) previewing = c.id;
+      if (c) previewing = id = c.id;
     }
+    if (id && !app.error && audio !== (app.cameras.find((c) => c.id === id)?.audio ?? '')) await setCameraAudio(id, audio);
     busy = false;
     if (!app.error) editing = null;
   }
@@ -172,6 +177,12 @@
         A webcam plugged into {app.status?.settings.mode === 'client' ? 'the server computer' : 'this computer'}. It turns on only while
         someone watches. The first time, the Mac asks to allow camera access.
       </p>
+    {/if}
+    {#if app.audio.length}
+      <select bind:value={audio} aria-label="Sound heard with this camera">
+        <option value="">No sound</option>
+        {#each app.audio as a (a.id)}<option value={a.id}>Sound: {a.name}</option>{/each}
+      </select>
     {/if}
     <div class="row">
       <button type="button" onclick={() => (editing = null)}>Cancel</button>

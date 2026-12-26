@@ -25,6 +25,7 @@ use crate::notes::Note;
 use crate::script::Script;
 use crate::script::store::{Crew, CueMark, Saved as SavedScript};
 use crate::store::{load_json, save_json};
+use crate::audio::AudioSourceConfig;
 use crate::video::CameraConfig;
 
 pub const EXTENSION: &str = "theatershow";
@@ -38,6 +39,9 @@ pub const UNTITLED: &str = "Untitled show";
 pub struct Content {
     pub devices: Vec<DeviceConfig>,
     pub cameras: Vec<CameraConfig>,
+    /// Audio sources (a booth feed).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub audio_sources: Vec<AudioSourceConfig>,
     pub boards: Vec<Board>,
     pub notes: Vec<Note>,
     pub script: Option<Script>,
@@ -101,6 +105,9 @@ impl Content {
         for c in &mut self.cameras {
             c.password.clear();
         }
+        for t in self.audio_sources.iter_mut().filter_map(|a| a.talk.as_mut()) {
+            t.password.clear();
+        }
         for d in &mut self.devices {
             d.fields.retain(|k, _| !secret(k));
         }
@@ -119,6 +126,15 @@ impl Content {
                 if c.username.is_empty() {
                     c.username = old.username.clone();
                 }
+            }
+        }
+        for a in &mut self.audio_sources {
+            if let Some(t) = a.talk.as_mut()
+                && t.password.is_empty()
+                && let Some(old) = from.audio_sources.iter().find(|o| o.id == a.id).and_then(|o| o.talk.as_ref())
+                && old.host == t.host
+            {
+                t.password = old.password.clone();
             }
         }
         for d in &mut self.devices {
@@ -164,6 +180,7 @@ impl Content {
             crews: script.crews,
             devices: load_json(&dir.join("devices.json")).unwrap_or_default(),
             cameras: load_json(&dir.join("cameras.json")).unwrap_or_default(),
+            audio_sources: load_json(&dir.join("audio.json")).unwrap_or_default(),
             boards: load_json(&dir.join("boards.json")).unwrap_or_default(),
             notes: load_json(&dir.join("notes.json")).unwrap_or_default(),
         }
@@ -174,6 +191,7 @@ impl Content {
         let err = |e: std::io::Error| format!("could not write to {}: {e}", dir.display());
         save_json(&dir.join("devices.json"), &self.devices).map_err(err)?;
         save_json(&dir.join("cameras.json"), &self.cameras).map_err(err)?;
+        save_json(&dir.join("audio.json"), &self.audio_sources).map_err(err)?;
         save_json(&dir.join("boards.json"), &self.boards).map_err(err)?;
         save_json(&dir.join("notes.json"), &self.notes).map_err(err)?;
         save_json(&dir.join("script.json"), &SavedScript { script: self.script.clone(), marks: self.marks.clone(), crews: self.crews.clone() }).map_err(err)?;
@@ -281,7 +299,7 @@ pub fn open(dir: &Path, path: &Path) -> Result<String, String> {
 pub fn new(dir: &Path, keep_equipment: bool) -> Result<(), String> {
     let old = Content::load(dir);
     let content = if keep_equipment {
-        Content { devices: old.devices, cameras: old.cameras, ..Content::default() }
+        Content { devices: old.devices, cameras: old.cameras, audio_sources: old.audio_sources, ..Content::default() }
     } else {
         Content::default()
     };

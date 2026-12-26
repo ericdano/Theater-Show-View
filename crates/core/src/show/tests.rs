@@ -19,7 +19,7 @@ fn qlab(id: &str, host: &str, passcode: &str) -> DeviceConfig {
 }
 
 fn camera(id: &str, password: &str) -> CameraConfig {
-    CameraConfig { id: id.into(), name: "Stage".into(), url: "rtsp://10.0.0.9/stage".into(), username: "op".into(), usb: None, password: password.into() }
+    CameraConfig { id: id.into(), name: "Stage".into(), url: "rtsp://10.0.0.9/stage".into(), username: "op".into(), usb: None, audio: String::new(), password: password.into() }
 }
 
 fn sample() -> Content {

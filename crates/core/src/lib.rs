@@ -18,6 +18,7 @@
 //! `device-removed`, `discovery`, `notes-changed`, `notes-active`, `cameras`,
 //! `boards`, `show`, `script`, `script-marks`, `script-live`.
 
+pub mod audio;
 pub mod boards;
 pub mod client;
 pub mod demo;
@@ -153,6 +154,34 @@ pub enum Request {
     /// Start watching a camera: a WebRTC offer (SDP) in, `{ session, answer }` out.
     WatchCamera { id: String, offer: String },
     StopWatching { session: String },
+    /// The audio inputs on this computer: `{ supported, devices: [{ id, name, channels, default }] }`.
+    ListAudioInputs,
+    /// Add an audio source (a booth feed); `talk` also sends it into a TheaterTalk channel.
+    AddAudioSource {
+        name: String,
+        #[serde(default)]
+        input: audio::AudioInput,
+        #[serde(default)]
+        bitrate: u32,
+        #[serde(default)]
+        talk: Option<audio::TalkEdit>,
+    },
+    /// Change an audio source; a `talk` password of `None` keeps the saved one.
+    UpdateAudioSource {
+        id: String,
+        name: String,
+        #[serde(default)]
+        input: audio::AudioInput,
+        #[serde(default)]
+        bitrate: u32,
+        #[serde(default)]
+        talk: Option<audio::TalkEdit>,
+    },
+    RemoveAudioSource { id: String },
+    /// Start listening to an audio source: a WebRTC offer (SDP) in, `{ session, answer }` out.
+    ListenAudio { id: String, offer: String },
+    /// Hear an audio source with a camera (empty `audio`: none).
+    SetCameraAudio { id: String, audio: String },
     /// Save a Stage view board for TV screens, replacing one of the same name.
     SaveBoard { name: String, layout: Value },
     RemoveBoard { name: String },
@@ -205,6 +234,7 @@ impl Request {
             self,
             Request::GetState
                 | Request::WatchCamera { .. }
+                | Request::ListenAudio { .. }
                 | Request::StopWatching { .. }
                 | Request::FollowScript { .. }
                 | Request::StopFollowingScript { .. }
@@ -232,6 +262,7 @@ pub struct Core {
     pub notes: Arc<Notes>,
     pub discovery: Arc<Discovery>,
     pub cameras: video::Cameras,
+    pub audio: audio::AudioSources,
     pub boards: boards::Boards,
     /// The show's script and its cue marks.
     pub script: Arc<script::store::ScriptStore>,
@@ -250,7 +281,7 @@ struct ShowWatch(OnceLock<Weak<Core>>);
 
 impl Emit for ShowWatch {
     fn emit(&self, event: &str, _: Value) {
-        if matches!(event, "notes-changed" | "cameras" | "boards" | "device-removed" | "script" | "script-marks")
+        if matches!(event, "notes-changed" | "cameras" | "audio-sources" | "boards" | "device-removed" | "script" | "script-marks")
             && let Some(core) = self.0.get().and_then(Weak::upgrade)
             && let Some(rt) = tokio::runtime::Handle::try_current().ok().or_else(|| RUNTIME.get().cloned())
         {
@@ -281,6 +312,9 @@ impl Core {
         devices.load();
         let discovery = Discovery::new(emit.clone(), cfg.networks, cfg.discovery);
         let cameras = video::Cameras::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("cameras.json")));
+        let audio = audio::AudioSources::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("audio.json")));
+        cameras.set_audio(audio.clone());
+        audio.start();
         let boards = boards::Boards::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("boards.json")));
         let show = cfg.data_dir.as_deref().map(show::current).unwrap_or_default();
         let watch = Arc::new(ShowWatch(OnceLock::new()));
@@ -290,6 +324,7 @@ impl Core {
             notes,
             discovery,
             cameras,
+            audio,
             boards,
             script,
             emit: fanout,
@@ -315,6 +350,7 @@ impl Core {
             crews: script.crews,
             devices: self.devices.configs(),
             cameras: self.cameras.configs(),
+            audio_sources: self.audio.configs(),
             boards: self.boards.snapshot(),
             notes: self.notes.list(),
         }
@@ -374,6 +410,7 @@ impl Core {
         self.devices.shutdown();
         self.discovery.stop();
         self.cameras.shutdown();
+        self.audio.shutdown();
     }
 
     /// The device cue a script's cue tag names (`{LX 12}`, `{SQ 4}`, `{TM 14}`),
@@ -450,6 +487,7 @@ impl Core {
             "notes": self.notes.state(),
             "discovery": self.discovery.state(),
             "cameras": self.cameras.snapshot(),
+            "audio": audio::state(&self.audio),
             "boards": self.boards.snapshot(),
             "show": self.show_info(),
             "script": self.script.state(),
@@ -550,6 +588,24 @@ impl Core {
                 self.cameras.stop_watching(&session);
                 Ok(Value::Null)
             }
+            Request::ListAudioInputs => {
+                let devices = tokio::task::spawn_blocking(audio::AudioSources::inputs).await.map_err(|e| e.to_string())??;
+                Ok(json!({ "supported": audio::SUPPORTED, "devices": devices }))
+            }
+            Request::AddAudioSource { name, input, bitrate, talk } => self
+                .audio
+                .add(name, input, bitrate, talk)
+                .and_then(|a| serde_json::to_value(a).map_err(|e| e.to_string())),
+            Request::UpdateAudioSource { id, name, input, bitrate, talk } => {
+                self.audio.update(&id, name, input, bitrate, talk).and_then(ok)
+            }
+            Request::RemoveAudioSource { id } => {
+                self.audio.remove(&id)?;
+                self.cameras.forget_audio(&id);
+                Ok(Value::Null)
+            }
+            Request::ListenAudio { id, offer } => self.cameras.listen(&id, &offer).await,
+            Request::SetCameraAudio { id, audio } => self.cameras.set_camera_audio(&id, &audio).and_then(ok),
             Request::SaveBoard { name, layout } => {
                 self.boards.save(&name, layout).and_then(|b| serde_json::to_value(b).map_err(|e| e.to_string()))
             }

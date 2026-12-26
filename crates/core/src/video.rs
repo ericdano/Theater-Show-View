@@ -32,13 +32,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use str0m::change::SdpOffer;
 use str0m::format::Codec;
-use str0m::media::{MediaKind, MediaTime, Mid, Pt};
+use str0m::media::{Frequency, MediaKind, MediaTime, Mid, Pt};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, watch};
 
 use crate::Emit;
+use crate::audio::{AudioSources, Packet};
 use crate::device::backoff;
 
 /// Keep pulling a camera this long after its last viewer leaves, so switching
@@ -67,6 +68,9 @@ pub struct CameraConfig {
     /// A USB camera on this computer instead of an RTSP address.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usb: Option<UsbSource>,
+    /// An audio source (see [`crate::audio`]) heard with this camera; empty = none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub audio: String,
 }
 
 /// A USB camera plugged into the computer running the show.
@@ -114,6 +118,8 @@ pub struct CameraInfo {
     pub has_password: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usb: Option<UsbSource>,
+    /// The audio source heard with it; empty = none.
+    pub audio: String,
     pub status: CameraStatus,
 }
 
@@ -171,6 +177,8 @@ enum HubMsg {
     /// Close every viewer of a camera (it was removed or changed).
     DropCamera(String),
     Frame(String, Arc<Frame>),
+    /// An Opus packet from an audio source.
+    Audio(String, Arc<Packet>),
     Packet { local: SocketAddr, source: SocketAddr, data: Vec<u8> },
     Shutdown,
 }
@@ -209,8 +217,11 @@ struct Shared {
     want_port: Mutex<u16>,
     sockets: Mutex<Sockets>,
     hub: Mutex<Option<mpsc::Sender<HubMsg>>>,
-    /// Viewer sessions → camera id.
+    /// Viewer sessions → camera id (empty for listen-only sessions).
     sessions: Mutex<BTreeMap<String, String>>,
+    /// Sessions that hear an audio source → its id.
+    listening: Mutex<BTreeMap<String, String>>,
+    audio: Mutex<Option<AudioSources>>,
 }
 
 /// The cameras of a [`Core`](crate::Core).
@@ -232,6 +243,8 @@ impl Cameras {
             sockets: Mutex::default(),
             hub: Mutex::new(None),
             sessions: Mutex::default(),
+            listening: Mutex::default(),
+            audio: Mutex::new(None),
         }))
     }
 
@@ -258,6 +271,7 @@ impl Cameras {
             username: if username.trim().is_empty() { u } else { username.trim().to_string() },
             password: if password.is_empty() { p } else { password },
             usb: None,
+            audio: String::new(),
         })
     }
 
@@ -344,11 +358,66 @@ impl Cameras {
         Ok(())
     }
 
+    /// Hear audio sources with cameras and in Listen panels: packets from
+    /// `audio` go to the sessions that hear them.
+    pub fn set_audio(&self, audio: AudioSources) {
+        let weak = Arc::downgrade(&self.0);
+        audio.set_sink(Arc::new(move |id: &str, p: Arc<Packet>| {
+            if let Some(s) = weak.upgrade() {
+                s.send(HubMsg::Audio(id.to_string(), p));
+            }
+        }));
+        *self.0.audio.lock().unwrap() = Some(audio);
+    }
+
+    /// Hear an audio source with a camera (empty: none).
+    pub fn set_camera_audio(&self, id: &str, audio: &str) -> Result<(), String> {
+        if !audio.is_empty() && !self.audio().is_some_and(|a| a.exists(audio)) {
+            return Err("that audio source was removed".into());
+        }
+        self.change(id, |c| c.audio = audio.to_string())?;
+        // Apps watching reconnect, and hear the new source.
+        self.0.send(HubMsg::DropCamera(id.to_string()));
+        Ok(())
+    }
+
+    /// An audio source was removed: cameras stop using it.
+    pub fn forget_audio(&self, audio: &str) {
+        let ids: Vec<String> =
+            self.0.cams.lock().unwrap().iter().filter(|c| c.config.audio == audio).map(|c| c.config.id.clone()).collect();
+        for id in ids {
+            let _ = self.change(&id, |c| c.audio.clear());
+            self.0.send(HubMsg::DropCamera(id));
+        }
+    }
+
+    fn audio(&self) -> Option<AudioSources> {
+        self.0.audio.lock().unwrap().clone()
+    }
+
+    /// Answer an app's WebRTC offer to listen to an audio source: `{ session, answer }`.
+    pub async fn listen(&self, audio: &str, offer: &str) -> Result<Value, String> {
+        if !self.audio().is_some_and(|a| a.exists(audio)) {
+            return Err("that audio source was removed".into());
+        }
+        self.session(String::new(), Some(audio.to_string()), offer).await
+    }
+
     /// Answer an app's WebRTC offer to watch a camera: `{ session, answer }`.
     pub async fn watch(&self, id: &str, offer: &str) -> Result<Value, String> {
-        if !self.0.cams.lock().unwrap().iter().any(|c| c.config.id == id) {
-            return Err("that camera was removed".into());
-        }
+        let audio = {
+            let cams = self.0.cams.lock().unwrap();
+            let Some(c) = cams.iter().find(|c| c.config.id == id) else {
+                return Err("that camera was removed".into());
+            };
+            c.config.audio.clone()
+        };
+        let audio = (!audio.is_empty() && self.audio().is_some_and(|a| a.exists(&audio))).then_some(audio);
+        self.session(id.to_string(), audio, offer).await
+    }
+
+    async fn session(&self, camera: String, audio: Option<String>, offer: &str) -> Result<Value, String> {
+        let id = camera.as_str();
         if self.0.sessions.lock().unwrap().len() >= MAX_VIEWERS {
             return Err(format!("too many apps are watching cameras (at most {MAX_VIEWERS})"));
         }
@@ -360,6 +429,7 @@ impl Cameras {
             .set_ice_lite(true)
             .clear_codecs()
             .enable_h264(true)
+            .enable_opus(true, false)
             .build(Instant::now());
         for addr in &locals {
             if let Ok(c) = Candidate::host(*addr, "udp") {
@@ -371,9 +441,12 @@ impl Cameras {
         let peer = Peer {
             session: session.clone(),
             camera: id.to_string(),
+            audio: audio.clone(),
             rtc,
             mid: None,
             pt: None,
+            amid: None,
+            apt: None,
             connected: false,
             started: false,
             next: Instant::now(),
@@ -384,7 +457,15 @@ impl Cameras {
             self.0.sessions.lock().unwrap().remove(&session);
             return Err("video is busy; try again".into());
         }
-        self.0.viewer_joined(id);
+        if let Some(a) = &audio {
+            self.0.listening.lock().unwrap().insert(session.clone(), a.clone());
+            if let Some(sources) = self.audio() {
+                sources.listener_joined(a);
+            }
+        }
+        if !id.is_empty() {
+            self.0.viewer_joined(id);
+        }
         Ok(json!({ "session": session, "answer": answer.to_sdp_string() }))
     }
 
@@ -426,6 +507,7 @@ impl Shared {
                 username: c.config.username.clone(),
                 has_password: !c.config.password.is_empty(),
                 usb: c.config.usb.clone(),
+                audio: c.config.audio.clone(),
                 status: c.status.clone(),
             })
             .collect()
@@ -481,6 +563,11 @@ impl Shared {
     }
 
     fn viewer_left(&self, session: &str) {
+        if let Some(a) = self.listening.lock().unwrap().remove(session)
+            && let Some(sources) = self.audio.lock().unwrap().clone()
+        {
+            sources.listener_left(&a);
+        }
         let Some(id) = self.sessions.lock().unwrap().remove(session) else { return };
         {
             let mut cams = self.cams.lock().unwrap();
@@ -617,10 +704,15 @@ async fn read_socket(socket: Arc<UdpSocket>, local: SocketAddr, hub: mpsc::Sende
 /// One app watching one camera.
 struct Peer {
     session: String,
+    /// Empty for a listen-only session.
     camera: String,
+    /// The audio source this session hears.
+    audio: Option<String>,
     rtc: Rtc,
     mid: Option<Mid>,
     pt: Option<Pt>,
+    amid: Option<Mid>,
+    apt: Option<Pt>,
     connected: bool,
     /// Frames are sent from the first key frame after connecting.
     started: bool,
@@ -652,6 +744,7 @@ impl Peer {
                     Event::Connected => self.connected = true,
                     Event::IceConnectionStateChange(IceConnectionState::Disconnected) => return false,
                     Event::MediaAdded(m) if m.kind == MediaKind::Video => self.mid = Some(m.mid),
+                    Event::MediaAdded(m) if m.kind == MediaKind::Audio => self.amid = Some(m.mid),
                     _ => {}
                 },
                 Err(e) => {
@@ -707,6 +800,29 @@ impl Peer {
     }
 }
 
+impl Peer {
+    /// Send one Opus packet. False when the peer is finished.
+    fn write_audio(&mut self, p: &Packet, shared: &Shared) -> bool {
+        if !self.connected {
+            return true;
+        }
+        let Some(mid) = self.amid else { return true };
+        if self.apt.is_none() {
+            self.apt = self
+                .rtc
+                .writer(mid)
+                .and_then(|w| w.payload_params().find(|x| x.spec().codec == Codec::Opus).map(|x| x.pt()));
+        }
+        let Some(pt) = self.apt else { return true };
+        let Some(writer) = self.rtc.writer(mid) else { return true };
+        let time = MediaTime::new(p.ts, Frequency::FORTY_EIGHT_KHZ);
+        if let Err(e) = writer.write(pt, Instant::now(), time, p.data.to_vec()) {
+            log::warn!("audio: send failed: {e}");
+        }
+        self.drive(shared)
+    }
+}
+
 fn short(s: &str) -> &str {
     s.get(..8).unwrap_or(s)
 }
@@ -752,6 +868,13 @@ async fn run_hub(shared: Weak<Shared>, mut rx: mpsc::Receiver<HubMsg>) {
             }
             Some(HubMsg::Remove(session)) => ended.push(session),
             Some(HubMsg::DropCamera(id)) => ended.extend(peers.iter().filter(|p| p.camera == id).map(|p| p.session.clone())),
+            Some(HubMsg::Audio(id, pkt)) => {
+                for p in peers.iter_mut().filter(|p| p.audio.as_deref() == Some(id.as_str())) {
+                    if !p.write_audio(&pkt, &shared) {
+                        ended.push(p.session.clone());
+                    }
+                }
+            }
             Some(HubMsg::Frame(id, f)) => {
                 for p in peers.iter_mut().filter(|p| p.camera == id) {
                     if !p.write(&f, &shared) {

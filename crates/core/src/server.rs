@@ -335,7 +335,7 @@ async fn session(mut socket: WebSocket, shared: Arc<Shared>, peer: SocketAddr) {
                         let reply = match serde_json::from_str::<ClientMsg>(&t) {
                             Ok(ClientMsg::Request { id, mut req }) => {
                                 req.set_holder(&holder);
-                                let watch = matches!(req, Request::WatchCamera { .. });
+                                let watch = matches!(req, Request::WatchCamera { .. } | Request::ListenAudio { .. });
                                 if let Request::StopWatching { session } = &req {
                                     watching.retain(|s| s != session);
                                 }
