@@ -10,7 +10,7 @@ Copyright © 2026 Eric Dannewitz. If you find it useful, you can [buy me a coffe
 
 Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headless server, are on the [latest release](https://github.com/ericdano/Theater-Show-View/releases/latest). Help: [Theater Show View support](https://ericdano.github.io/Theater-Show-View-support/).
 
-**iPad and iPhone:** [Theater Show View on the App Store](https://apps.apple.com/us/app/theater-show-view/id6842812820) (free). It connects to a Theater Show View server (the Mac or Windows app with sharing turned on, or `theatershowview-server`) so the crew can watch cues, Deck Crew notes, the script, cameras and what's playing from anywhere in the building. The stage manager can edit notes and mark the script from it with the edit passcode.
+**iPad and iPhone:** [Theater Show View on the App Store](https://apps.apple.com/us/app/theater-show-view/id6842812820). It connects to a Theater Show View server (the Mac or Windows app with *Act as a Theater Show View server* turned on in Settings, or `theatershowview-server`) so the crew can watch cues, Deck Crew notes, the script, cameras and what's playing from anywhere in the building. The stage manager can edit notes and mark the script from it with the edit passcode.
 
 ## What it does today
 
