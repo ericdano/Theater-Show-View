@@ -12,7 +12,7 @@
   import { app, cameraName, canEdit, confirmAction, crewTitle, currentScope, displayName, removeServerBoard, saveServerBoard } from './store.svelte';
   import {
     COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, isScript, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
-    parseBoardLayout, raise, removePanel, resetBoard, saveBoard, useBoardLayout, type Panel, type PanelKind,
+    parseBoardLayout, raise, removePanel, resetBoard, saveBoard, sameLayout, useBoardLayout, type Panel, type PanelKind,
   } from './stage.svelte';
   import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, useLook, usePreset } from './stageLook.svelte';
   import type { ServerBoard } from './types';
@@ -174,15 +174,28 @@
   });
   const tvUrl = (name: string) => `${tvBase}/?board=${encodeURIComponent(name)}`;
 
+  /** The server board open here, if it is still on the server. */
+  const openOnServer = $derived(board.from ? app.boards.find((b) => b.name === board.from) : undefined);
+  /** What's on screen here differs from what TVs showing the open board have. */
+  const tvBehind = $derived(!!openOnServer && !sameLayout(boardLayout(devices), openOnServer.layout));
+  let updated = $state(false);
+
   async function saveAsBoard(name: string) {
     name = name.trim();
     if (!name) return;
     const existing = app.boards.find((b) => b.name.trim().toLowerCase() === name.toLowerCase());
-    if (existing && existing.name !== board.from && !(await confirmAction(`Replace the board “${existing.name}”? TVs showing it change to this layout.`, 'Replace'))) return;
+    if (
+      existing &&
+      existing.name !== board.from &&
+      !(await confirmAction(`Update the board “${existing.name}” with what's on screen here? TVs showing it change to this layout.`, 'Update'))
+    )
+      return;
     const saved = await saveServerBoard(name, boardLayout(devices));
     if (saved) {
       board.from = saved.name;
       newBoardName = '';
+      updated = true;
+      setTimeout(() => (updated = false), 2000);
     }
   }
 
@@ -400,11 +413,18 @@
     </details>
     <!-- TV screens are set up from a computer (the server, or a desktop app connected to it), not phones and tablets. -->
     {#if !app.status?.clientOnly}
+    {#if editable && board.from && (tvBehind || updated)}
+      <button class="primary" disabled={!tvBehind} onclick={() => saveAsBoard(board.from ?? '')} title="Send what's on screen here to every TV showing “{board.from}”">
+        {tvBehind ? `Update TV “${board.from}”` : 'TVs updated'}
+      </button>
+    {/if}
     <details class="menu" bind:open={tvOpen}>
       <summary class="btn" title="Boards for TV screens, saved on the server">TV screens</summary>
       <div class="menubody tv">
         {#if editable && board.from}
-          <button class="primary" onclick={() => saveAsBoard(board.from ?? '')}>Save changes to “{board.from}”</button>
+          <button class="primary" disabled={!tvBehind} onclick={() => saveAsBoard(board.from ?? '')}>
+            {tvBehind ? `Update TVs showing “${board.from}”` : `TVs showing “${board.from}” are up to date`}
+          </button>
         {/if}
         {#if editable}
           <form class="newboard" onsubmit={(e) => { e.preventDefault(); saveAsBoard(newBoardName); }}>
@@ -416,6 +436,7 @@
           <div class="brow">
             <span class="bname">{b.name}{board.from === b.name ? ' · open here' : ''}</span>
             <button onclick={() => openBoard(b)} title="Show this board here, to change it">Open</button>
+            {#if editable && board.from !== b.name}<button onclick={() => saveAsBoard(b.name)} title="Send what's on screen here to every TV showing this board">Update</button>{/if}
             {#if tvBase}<button onclick={() => copyUrl(b.name)} title={tvUrl(b.name)}>{copied === b.name ? 'Copied' : 'Copy address'}</button>{/if}
             {#if editable}<button class="icon" title="Delete board" aria-label="Delete board {b.name}" onclick={() => deleteBoard(b)}>✕</button>{/if}
           </div>
@@ -424,7 +445,7 @@
           <p class="dim small">No boards saved yet.</p>
         {/each}
         <p class="dim small">
-          A TV screen is a browser (on a Raspberry Pi, for example) opened at a board's address. It shows that board full screen, watch-only, and follows every change saved here.
+          A TV screen is a browser (on a Raspberry Pi, for example) opened at a board's address. It shows that board full screen, watch-only. Changes you make here reach the TVs when you press Update.
           {#if !tvBase && app.status?.settings.mode !== 'client'}TVs need a server: turn on <em>Act as a Theater Show View server</em> in Settings.{/if}
           {#if !editable}Saving boards needs the edit passcode.{/if}
           TVs are wide (16:9): arrange in a wide window for the closest match.

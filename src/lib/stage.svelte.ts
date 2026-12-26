@@ -136,6 +136,22 @@ export function parseBoardLayout(v: unknown): (Omit<BoardLayout, 'look'> & { loo
   return { panels, known: Array.isArray(o.known) ? o.known : [], notesRemoved: !!o.notesRemoved, look: parseLook(o.look) };
 }
 
+/** The same JSON whatever the key order (the server stores keys sorted). */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]]))
+      : x,
+  );
+}
+
+/** Two boards a TV would show the same way (panels, colours and text size). */
+export function sameLayout(a: unknown, b: unknown): boolean {
+  const pa = parseBoardLayout(a);
+  const pb = parseBoardLayout(b);
+  return !!pa && !!pb && canonical(pa) === canonical(pb);
+}
+
 /** Show a saved board's arrangement (its colours: see `useLook`). */
 export function useBoardLayout(l: Omit<BoardLayout, 'look'>, from?: string) {
   // A snapshot: the layout may be reactive state (the server's list of boards).

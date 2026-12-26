@@ -227,7 +227,7 @@ A TV screen is a web browser showing one Stage view board from the server, full 
 
 1. **Make a board.** In the Mac or Windows app (the server itself, or one connected to it with the edit passcode), open Stage view and arrange it: panels, sizes, colours and text size, exactly as on an iPad. Then **TV screens ▸ Save as a new board** and give it a name, such as *Backstage TV*.
 2. **Point a browser at it.** **TV screens ▸ Copy address** gives the board's address, for example `http://10.98.1.5:47100/?board=Backstage%20TV`. If the server has a view passcode, add `&passcode=…` with the view passcode. `http://<server>:47100/` on its own lists the boards to choose from.
-3. **Change it any time.** **TV screens ▸ Open** shows a board in your Stage view. Change it, then **Save changes to “…”**, and every TV showing that board follows straight away.
+3. **Change it any time.** **TV screens ▸ Open** shows a board in your Stage view. Change it, and an **Update TV “…”** button appears at the top of Stage view: press it and every TV showing that board follows straight away. **TV screens ▸ Update** next to any board sends what is on your screen to it without opening it first.
 
 - **Watch-only.** A TV screen has no controls and never changes anything, whatever passcode it uses.
 - **Unattended.** If the server restarts or the network drops, the screen keeps the board up with a notice, and reconnects by itself.
