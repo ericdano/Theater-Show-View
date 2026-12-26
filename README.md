@@ -10,6 +10,8 @@ Copyright © 2026 Eric Dannewitz. If you find it useful, you can [buy me a coffe
 
 Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headless server, are on the [latest release](https://github.com/ericdano/Theater-Show-View/releases/latest). Help: [Theater Show View support](https://ericdano.github.io/Theater-Show-View-support/).
 
+**iPad and iPhone:** [Theater Show View on the App Store](https://apps.apple.com/us/app/theater-show-view/id6842812820) (free). It connects to a Theater Show View server (the Mac or Windows app with sharing turned on, or `theatershowview-server`) so the crew can watch cues, Deck Crew notes, the script, cameras and what's playing from anywhere in the building. The stage manager can edit notes and mark the script from it with the edit passcode.
+
 ## What it does today
 
 - **QLab 4 & 5**: workspaces (with passcodes), cue lists, groups, playhead, running cues with elapsed and remaining time, colors, cue notes.
@@ -311,7 +313,7 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 
 ### iPad, iPhone and Android
 
-The iPad, iPhone and Android apps are clients of a Theater Show View server: they connect to one by its address and never talk to QLab, Eos or TheatreMix themselves. They are built from the same code, plus store packaging kept in a separate private repository. Support and privacy policy: https://ericdano.github.io/Theater-Show-View-support/
+The iPad and iPhone app is on the [App Store](https://apps.apple.com/us/app/theater-show-view/id6842812820). The iPad, iPhone and Android apps are clients of a Theater Show View server: they connect to one by its address and never talk to QLab, Eos or TheatreMix themselves. They are built from the same code, plus store packaging kept in a separate private repository. Support and privacy policy: https://ericdano.github.io/Theater-Show-View-support/
 
 ## License
 
