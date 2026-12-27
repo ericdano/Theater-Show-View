@@ -133,6 +133,14 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
     const d = app.devices[p.id];
     if (d) d.defaultName = p.defaultName;
   },
+  // Added or changed on the server after this app connected.
+  'device-added': (p: { device: Device }) => {
+    if (!app.devices[p.device.config.id]) app.devices[p.device.config.id] = p.device;
+  },
+  'device-config': (p: { config: DeviceConfig }) => {
+    const d = app.devices[p.config.id];
+    if (d) d.config = p.config;
+  },
   'device-removed': (p: { id: string }) => {
     delete app.devices[p.id];
     if (app.selectedId === p.id) app.selectedId = Object.keys(app.devices)[0] ?? null;
@@ -223,7 +231,8 @@ export function select(id: string) {
 export async function addDevice(kind: DeviceKind, host: string, port?: number, name?: string, group?: string) {
   const d = await call<Device>('add_device', { kind, host, port: port || null, name: name || null, group: group || null });
   if (d) {
-    app.devices[d.config.id] = d;
+    // The device-added event may have come first, with newer status.
+    app.devices[d.config.id] ??= d;
     select(d.config.id);
   }
 }

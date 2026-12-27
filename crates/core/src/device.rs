@@ -635,6 +635,9 @@ impl DeviceManager {
         };
         self.shared.lock().unwrap().insert(cfg.id.clone(), snapshot.clone());
         self.senders.lock().unwrap().insert(cfg.id.clone(), tx);
+        // Before the device's own news: apps already connected (TV screens,
+        // iPads) learn of it here, or a board showing it finds nothing.
+        self.emit.emit("device-added", json!({ "device": snapshot }));
         let runner = Runner {
             proto: make_protocol(&cfg),
             cfg,
@@ -696,17 +699,20 @@ impl DeviceManager {
         }
         self.command(&cfg.id, Cmd::Reconfigure(cfg.clone()))?;
         self.save();
+        self.emit.emit("device-config", json!({ "config": cfg }));
         Ok(())
     }
 
     pub fn set_field(&self, id: &str, key: String, value: String) -> Result<(), String> {
-        {
+        let cfg = {
             let mut shared = self.shared.lock().unwrap();
             let s = shared.get_mut(id).ok_or("no such device")?;
             s.config.fields.insert(key.clone(), value.clone());
-        }
+            s.config.clone()
+        };
         self.command(id, Cmd::SetField(key, value))?;
         self.save();
+        self.emit.emit("device-config", json!({ "config": cfg }));
         Ok(())
     }
 
