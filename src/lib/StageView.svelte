@@ -381,6 +381,12 @@
             {#each app.audio as a (a.id)}
               <button onclick={() => add('listen', '', undefined, a.id)}><strong>Listen: {a.name}</strong><span class="dim">Sound, with a volume control</span></button>
             {/each}
+          {:else if app.audioSupported}
+            <div class="mdev">Audio</div>
+            <p class="mhint dim">
+              To listen here, first add an audio source under <strong>Audio</strong> in the device list (＋, edit passcode): an input from the
+              sound desk, or an app such as Music or QLab.
+            </p>
           {/if}
           {#if app.cameras.length}
             <div class="mdev">Cameras</div>
@@ -654,6 +660,7 @@
   .addmenu button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: none; border-color: transparent; }
   .addmenu button:hover { background: var(--bg3); }
   .addmenu .dim { font-size: 12px; }
+  .mhint { margin: 0; padding: 2px 8px 4px; font-size: 12px; max-width: 280px; }
   .mdev { margin-top: 6px; padding: 4px 8px 0; border-top: 1px solid #2c2c30; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
   .display { width: min(340px, 90vw); display: grid; gap: 10px; }
   .tv { width: min(420px, 92vw); display: grid; gap: 8px; }
