@@ -68,19 +68,41 @@
     const list = inputs?.devices ?? [];
     const saved = edited?.input;
     return saved && saved.device && !list.some((d) => d.id === saved.device)
-      ? [...list, { id: saved.device, name: `${saved.deviceName} (not plugged in)`, channels: 2, default: false }]
+      ? [...list, { id: saved.device, name: `${saved.deviceName} (${kindOf(saved.device) === 'app' ? 'not open' : 'not plugged in'})`, channels: 2, default: false }]
       : list;
   });
   const chosen = $derived(device ? choices.find((d) => d.id === device) : choices.find((d) => d.default));
   const channelCount = $derived(chosen?.channels ?? 2);
+
+  /** An input (audio interface), an app's sound, everything on an output (Windows), or the test tone. */
+  function kindOf(id: string): 'input' | 'app' | 'output' | 'tone' {
+    if (id.startsWith('app:')) return 'app';
+    if (id.startsWith('out:')) return 'output';
+    if (id === 'tone') return 'tone';
+    return 'input';
+  }
+  const kind = $derived(kindOf(device));
+  const where = $derived(app.status?.settings.mode === 'client' ? 'the server computer' : 'this computer');
+  const groups = $derived(
+    (
+      [
+        ['Inputs', 'input'],
+        ['Apps', 'app'],
+        ['Outputs', 'output'],
+        ['Test', 'tone'],
+      ] as const
+    )
+      .map(([label, k]) => ({ label, list: choices.filter((d) => kindOf(d.id) === k) }))
+      .filter((g) => g.list.length),
+  );
 
   async function submit(e: Event) {
     e.preventDefault();
     busy = true;
     const input = {
       device,
-      deviceName: device ? (chosen?.name.replace(/ \(not plugged in\)$/, '') ?? '') : '',
-      channel: channel === '' ? null : Number(channel),
+      deviceName: device ? (chosen?.name.replace(/ \((not plugged in|not open)\)$/, '') ?? '') : '',
+      channel: channel === '' || kind !== 'input' ? null : Number(channel),
     };
     const talk = talkOn ? { host: talkHost, port: Number(talkPort) || 64738, channel: talkChannel, password: talkPassword || (edited?.talk?.hasPassword ? null : '') } : null;
     if (editing) await updateAudioSource(editing, name, input, bitrate, talk);
@@ -130,7 +152,7 @@
           <span class="dot {dotClass(a)}"></span>
           <span class="text">
             <span class="name">{a.name}</span>
-            <span class="sub">{a.input.deviceName || 'Default input'}{a.input.channel != null ? ` · input ${a.input.channel + 1}` : ''} · {statusText(a)}</span>
+            <span class="sub">{(a.input.deviceName || 'Default input').replace(/^App: /, '')}{a.input.channel != null ? ` · input ${a.input.channel + 1}` : ''} · {statusText(a)}</span>
             {#if a.talk}<span class="sub" class:err={a.status.talk === 'waiting'}>{talkText(a)}</span>{/if}
             {#if a.status.state === 'waiting' && a.status.detail}<span class="sub err">{a.status.detail}</span>{/if}
             {#if a.status.talk === 'waiting' && a.status.talkDetail}<span class="sub err">{a.status.talkDetail}</span>{/if}
@@ -162,16 +184,22 @@
       <div class="dev">
         <select bind:value={device} aria-label="Audio input" disabled={listing && !choices.length}>
           <option value="">Default input{choices.find((d) => d.default) ? ` (${choices.find((d) => d.default)?.name})` : ''}</option>
-          {#each choices as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+          {#each groups as g (g.label)}
+            <optgroup label={g.label}>
+              {#each g.list as d (d.id)}<option value={d.id}>{d.name.replace(/^App: /, '')}</option>{/each}
+            </optgroup>
+          {/each}
         </select>
         <button type="button" class="icon" title="Look for inputs again" aria-label="Look for inputs again" onclick={refreshInputs} disabled={listing}>↻</button>
       </div>
-      <select bind:value={channel} aria-label="Which input channel">
-        <option value="">{channelCount > 1 ? `All ${channelCount} inputs, mixed` : 'Input 1'}</option>
-        {#if channelCount > 1}
-          {#each Array.from({ length: channelCount }, (_, i) => i) as i (i)}<option value={String(i)}>Input {i + 1} only</option>{/each}
-        {/if}
-      </select>
+      {#if kind === 'input'}
+        <select bind:value={channel} aria-label="Which input channel">
+          <option value="">{channelCount > 1 ? `All ${channelCount} inputs, mixed` : 'Input 1'}</option>
+          {#if channelCount > 1}
+            {#each Array.from({ length: channelCount }, (_, i) => i) as i (i)}<option value={String(i)}>Input {i + 1} only</option>{/each}
+          {/if}
+        </select>
+      {/if}
       <select bind:value={bitrate} aria-label="Sound quality">
         {#each QUALITIES as q (q.bitrate)}<option value={q.bitrate}>{q.label}</option>{/each}
       </select>
@@ -189,8 +217,17 @@
         </p>
       {/if}
       <p class="dim small">
-        An input on {app.status?.settings.mode === 'client' ? 'the server computer' : 'this computer'}: an audio interface fed from the sound desk,
-        for example. It turns on only while someone listens. The first time, the Mac asks to allow microphone access.
+        {#if kind === 'app'}
+          What {chosen?.name.replace(/^App: /, '').replace(/ \(not open\)$/, '') ?? 'the app'} plays on {where}, while it keeps playing to its speakers as usual. The app's own volume sets the level.
+          It works while the app is open. Needs macOS 14.2 (the first time, the Mac asks to allow recording system audio) or Windows 10 version 2004.
+        {:else if kind === 'output'}
+          Everything {where} plays on that output: QLab, music and system sounds together.
+        {:else if kind === 'tone'}
+          A beep each second, to check that listening works.
+        {:else}
+          An input on {where}: an audio interface fed from the sound desk, for example. The first time, the Mac asks to allow microphone access.
+        {/if}
+        It turns on only while someone listens.
       </p>
     {/if}
     <div class="row">

@@ -32,6 +32,10 @@ use crate::Emit;
 mod capture;
 #[cfg(any(target_os = "macos", windows))]
 mod talk;
+#[cfg(target_os = "macos")]
+mod apptap_mac;
+#[cfg(windows)]
+mod apptap_win;
 
 /// Audio capture works on this computer.
 pub const SUPPORTED: bool = cfg!(any(target_os = "macos", windows));

@@ -48,6 +48,10 @@ objc2-av-foundation = "0.3"
 objc2-core-media = "0.3"
 objc2-core-video = "0.3"
 objc2-video-toolbox = "0.3"
+# Audio sources: an app's sound (Core Audio process taps, macOS 14.2+).
+objc2-core-audio = "0.3"
+objc2-core-audio-types = "0.3"
+libc = "0.2"
 
 # Windows: Media Foundation (capture, MJPEG decoding and the H.264 encoder).
 [target.'cfg(windows)'.dependencies]
@@ -57,10 +61,17 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage","Win32_System_Ole",
     "Win32_System_Variant",
+    # Audio sources: an app's sound (process loopback), found by program name.
+    "Win32_Media_Audio",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_Security",
     # What's playing, for the Music device (src/music.rs).
     "Foundation",
     "Media_Control",
 ] }
+# The #[implement] macro (the process-loopback completion handler) names it.
+windows-core = "0.62"
 
 [features]
 script-import = ["dep:pdf_oxide", "dep:zip", "dep:quick-xml"]

@@ -13,5 +13,7 @@
   <string>The Theater Show View server sends the picture from a USB camera on this Mac to the apps watching it.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>The Theater Show View server sends the sound from an audio input on this Mac, such as a feed from the sound desk, to the crew listening to it.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>The Theater Show View server sends the sound an app on this Mac plays, such as QLab or Music, to the crew listening to it.</string>
 </dict>
 </plist>

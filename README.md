@@ -232,7 +232,9 @@ Send a feed from the booth (an aux or matrix send from the sound desk into an au
 - **With a camera**: in a camera's ✎ form, choose **Sound**. Its Stage view panel then gets a 🔇/🔊 button; sound starts off.
 - **TV screens** play Listen panels and camera sound by themselves (`linux-tv.sh` sets up the browser to allow it).
 - **TheaterTalk**: tick **Also send it into TheaterTalk** and give the TheaterTalk server's address and a channel (make the channel on that server first). The source joins the channel as a user with its own name, so anyone in the channel hears it in the TheaterTalk app, **even with the phone locked**, or in any Mumble app. The server's certificate is trusted the first time it connects; if it changes later, set the server again.
-- **Test tone**: a beep, at the bottom of the input list, to check listening works backstage without the sound desk.
+- **An app's sound, with nothing extra to install**: choose an app under **Apps** in the input list, such as QLab or Music, to send what it plays while it keeps playing to its speakers as usual. The list has QLab, Music and Spotify, and any other app playing sound at the time. The app's own volume control sets the level sent (the computer's volume doesn't). It works while the app is open, and needs macOS 14.2 or later (the Mac asks once to allow recording system audio: System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording) or Windows 10 version 2004 or later (on Windows the apps are Apple Music, iTunes and Spotify, plus whatever is playing).
+- **Everything on an output (Windows)**: **Outputs ▸ Everything playing on …** sends all the sound going to those speakers or that interface.
+- **Test tone**: a beep, under **Test** in the input list, to check listening works backstage without the sound desk.
 
 How it works:
 

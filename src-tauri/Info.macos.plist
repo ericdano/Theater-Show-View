@@ -8,7 +8,8 @@
      NSAppleEventsUsageDescription: the Music device reads what Apple Music is
      playing (src/music.rs in cueview-core).
      NSMicrophoneUsageDescription: audio sources (a booth feed) captured from
-     an input on this Mac (src/audio in cueview-core). -->
+     an input on this Mac (src/audio in cueview-core).
+     NSAudioCaptureUsageDescription: the same, from one app (a process tap). -->
 <plist version="1.0">
 <dict>
   <key>NSCameraUsageDescription</key>
@@ -17,6 +18,8 @@
   <string>Theater Show View shows the track Apple Music is playing (title, artist and time left) to the crew. It never plays, pauses or changes anything in Music.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Theater Show View sends the sound from an audio input on this Mac, such as a feed from the sound desk, to the crew listening to it.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Theater Show View sends the sound an app on this Mac plays, such as QLab or Music, to the crew listening to it.</string>
   <key>SUFeedURL</key>
   <string>https://github.com/ericdano/Theater-Show-View/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key>

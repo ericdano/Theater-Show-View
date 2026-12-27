@@ -1,6 +1,12 @@
 //! Capture one input with the system's audio (Core Audio on the Mac, WASAPI
 //! on Windows, through cpal), pick or mix its channels to mono, resample to
 //! 48 kHz and encode 20 ms Opus packets.
+//!
+//! Besides real inputs, a source can capture:
+//! * `app:<app>`: what one app plays (Mac: bundle id, macOS 14.2+; Windows:
+//!   program file name, Windows 10 2004+), see `apptap_*.rs`;
+//! * `out:<device>` (Windows): everything playing on an output (loopback);
+//! * `tone`: a test beep.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
@@ -14,6 +20,13 @@ use super::{AudioInput, InputDevice, PACKET_SAMPLES, Packet, SAMPLE_RATE};
 
 /// The test tone's device id: a steady beep, to check listening works.
 pub const TONE: &str = "tone";
+/// Prefix of an app's sound (`app:com.apple.Music`, `app:AppleMusic.exe`).
+pub const APP: &str = "app:";
+/// How the Mac names the devices it reads an app's sound through.
+pub const TAP_DEVICE: &str = "Theater Show View: ";
+/// Prefix of everything playing on an output (Windows loopback).
+#[cfg(windows)]
+pub const OUT: &str = "out:";
 
 pub fn inputs() -> Result<Vec<InputDevice>, String> {
     let tone = InputDevice { id: TONE.into(), name: "Test tone (to check listening)".into(), channels: 1, default: false };
@@ -25,9 +38,28 @@ pub fn inputs() -> Result<Vec<InputDevice>, String> {
             let id = d.id().ok()?.to_string();
             let name = d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| id.clone());
             let channels = d.default_input_config().map(|c| c.channels()).unwrap_or(0);
-            (channels > 0).then(|| InputDevice { default: default.as_deref() == Some(id.as_str()), id, name, channels })
+            // Skip the private devices app capture makes ("Theater Show View: Music").
+            (channels > 0 && !name.starts_with(TAP_DEVICE)).then(|| InputDevice { default: default.as_deref() == Some(id.as_str()), id, name, channels })
         })
         .collect();
+    #[cfg(windows)]
+    if let Ok(outs) = host.output_devices() {
+        for d in outs {
+            let Ok(id) = d.id() else { continue };
+            let name = d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| id.to_string());
+            let channels = d.default_output_config().map(|c| c.channels()).unwrap_or(0);
+            if channels > 0 {
+                list.push(InputDevice { id: format!("{OUT}{id}"), name: format!("Everything playing on {name}"), channels, default: false });
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let apps = super::apptap_mac::apps();
+    #[cfg(windows)]
+    let apps = super::apptap_win::apps();
+    for (id, name) in apps {
+        list.push(InputDevice { id: format!("{APP}{id}"), name: format!("App: {name}"), channels: 1, default: false });
+    }
     list.push(tone);
     Ok(list)
 }
@@ -61,10 +93,14 @@ pub fn start(
     if input.device == TONE {
         return Ok(tone(bitrate, base_ts, out, level));
     }
+    // An app's sound needs no microphone access (the Mac asks about system audio recording instead).
     #[cfg(target_os = "macos")]
-    mac_allowed()?;
+    if !input.device.starts_with(APP) {
+        mac_allowed()?;
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+    let silent = not_started(input);
     let input = input.clone();
     let thread = {
         let stop = stop.clone();
@@ -81,7 +117,7 @@ pub fn start(
         }
         Err(_) => {
             stop.store(true, Ordering::Relaxed);
-            Err("the audio input didn't start".into())
+            Err(silent)
         }
     }
 }
@@ -122,7 +158,97 @@ fn tone(bitrate: u32, base_ts: u64, mut out: impl FnMut(Packet) + Send + 'static
     Capture { stop, thread: Some(thread) }
 }
 
-fn find_device(input: &AudioInput) -> Result<cpal::Device, String> {
+/// Why nothing came: an app's sound on a Mac waits for the system audio
+/// recording permission, so say where to give it.
+fn not_started(input: &AudioInput) -> String {
+    if cfg!(target_os = "macos") && input.device.starts_with(APP) {
+        return "no sound came from the app: allow this app to record system audio in System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording".into();
+    }
+    "the audio input didn't start".into()
+}
+
+/// Everything playing on an output (Windows).
+fn loopback(device: &str) -> bool {
+    #[cfg(windows)]
+    return device.starts_with(OUT);
+    #[cfg(not(windows))]
+    {
+        let _ = device;
+        false
+    }
+}
+
+/// What is being captured; dropping it stops it.
+enum Source {
+    Device(#[allow(dead_code)] cpal::Stream),
+    #[cfg(target_os = "macos")]
+    App(super::apptap_mac::Tap),
+    #[cfg(windows)]
+    App(super::apptap_win::Tap),
+}
+
+impl Source {
+    /// Why it stopped, if it did (the app quit).
+    fn gone(&self) -> Option<String> {
+        match self {
+            Source::Device(_) => None,
+            Source::App(t) => (!t.alive()).then(|| "the app quit".to_string()),
+        }
+    }
+}
+
+/// Open the input: what to keep alive, and its sample rate. Samples (mono) go to `pcm`.
+fn open(
+    input: &AudioInput,
+    pcm: mpsc::SyncSender<Vec<f32>>,
+    err: mpsc::Sender<String>,
+) -> Result<(Source, u32), String> {
+    if let Some(app) = input.device.strip_prefix(APP) {
+        let on_pcm = Box::new(move |s: &[f32]| {
+            let _ = pcm.try_send(s.to_vec());
+        });
+        #[cfg(target_os = "macos")]
+        let (tap, rate) = super::apptap_mac::start(app, on_pcm)?;
+        #[cfg(windows)]
+        let (tap, rate) = super::apptap_win::start(app, on_pcm)?;
+        let _ = err;
+        return Ok((Source::App(tap), rate));
+    }
+    let (device, cfg) = find_device(input)?;
+    let channels = cfg.channels() as usize;
+    let pick = input.channel.map(usize::from).filter(|&c| c < channels);
+    let stream = match cfg.sample_format() {
+        SampleFormat::F32 => build::<f32>(&device, &cfg, channels, pick, pcm, err),
+        SampleFormat::I16 => build::<i16>(&device, &cfg, channels, pick, pcm, err),
+        SampleFormat::I32 => build::<i32>(&device, &cfg, channels, pick, pcm, err),
+        SampleFormat::U16 => build::<u16>(&device, &cfg, channels, pick, pcm, err),
+        f => Err(format!("the audio input sends {f:?} samples, which aren't supported")),
+    }?;
+    stream.play().map_err(|e| format!("could not start the audio input: {e}"))?;
+    Ok((Source::Device(stream), cfg.sample_rate()))
+}
+
+/// The device and the settings to capture with. An output (Windows) is
+/// captured as loopback: everything playing on it.
+fn find_device(input: &AudioInput) -> Result<(cpal::Device, cpal::SupportedStreamConfig), String> {
+    let settings = |e: cpal::Error| format!("could not read the audio input's settings: {e}");
+    #[cfg(windows)]
+    if let Some(id) = input.device.strip_prefix(OUT) {
+        let host = cpal::default_host();
+        let found = id.parse::<cpal::DeviceId>().ok().and_then(|i| host.device_by_id(&i)).or_else(|| {
+            let want = input.device_name.strip_prefix("Everything playing on ").unwrap_or(&input.device_name);
+            host.output_devices().ok()?.find(|d| d.description().is_ok_and(|x| x.name() == want))
+        });
+        let d = found.ok_or_else(|| format!("{} isn't plugged in", input.device_name))?;
+        let cfg = d.default_output_config().map_err(settings)?;
+        return Ok((d, cfg));
+    }
+    let d = find_input(input)?;
+    let cfg = d.default_input_config().map_err(settings)?;
+    Ok((d, cfg))
+}
+
+fn find_input(input: &AudioInput) -> Result<cpal::Device, String> {
     let host = cpal::default_host();
     if input.device.is_empty() {
         return host.default_input_device().ok_or_else(|| "this computer has no audio input".into());
@@ -156,28 +282,17 @@ fn run(
 ) {
     let (pcm_tx, pcm_rx) = mpsc::sync_channel::<Vec<f32>>(100);
     let (err_tx, err_rx) = mpsc::channel::<String>();
-    let opened = (|| -> Result<(cpal::Stream, u32, opus::Encoder), String> {
-        let device = find_device(&input)?;
-        let cfg = device.default_input_config().map_err(|e| format!("could not read the audio input's settings: {e}"))?;
-        let channels = cfg.channels() as usize;
-        let pick = input.channel.map(usize::from).filter(|&c| c < channels);
-        let stream = match cfg.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, &cfg, channels, pick, pcm_tx, err_tx),
-            SampleFormat::I16 => build::<i16>(&device, &cfg, channels, pick, pcm_tx, err_tx),
-            SampleFormat::I32 => build::<i32>(&device, &cfg, channels, pick, pcm_tx, err_tx),
-            SampleFormat::U16 => build::<u16>(&device, &cfg, channels, pick, pcm_tx, err_tx),
-            f => Err(format!("the audio input sends {f:?} samples, which aren't supported")),
-        }?;
-        stream.play().map_err(|e| format!("could not start the audio input: {e}"))?;
+    let opened = (|| -> Result<(Source, u32, opus::Encoder), String> {
+        let (source, rate) = open(&input, pcm_tx, err_tx)?;
         let mut enc = opus::Encoder::new(SAMPLE_RATE, opus::Channels::Mono, application(bitrate))
             .map_err(|e| format!("Opus: {e}"))?;
         enc.set_bitrate(opus::Bitrate::Bits(bitrate as i32)).map_err(|e| format!("Opus: {e}"))?;
         // A little resilience to lost packets on Wi-Fi.
         let _ = enc.set_inband_fec(true);
         let _ = enc.set_packet_loss_perc(5);
-        Ok((stream, cfg.sample_rate(), enc))
+        Ok((source, rate, enc))
     })();
-    let (stream, rate, mut enc) = match opened {
+    let (source, rate, mut enc) = match opened {
         Ok(o) => o,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -191,16 +306,27 @@ fn run(
     let mut ts = base_ts;
     let mut silent_for = Duration::ZERO;
     let mut error = None;
+    let mut checked = std::time::Instant::now();
+    let quiet_is_silence = input.device.starts_with(APP) || loopback(&input.device);
     while !stop.load(Ordering::Relaxed) {
         if let Ok(e) = err_rx.try_recv() {
             error = Some(e);
             break;
+        }
+        if checked.elapsed() >= Duration::from_secs(2) {
+            checked = std::time::Instant::now();
+            if let Some(e) = source.gone() {
+                error = Some(e);
+                break;
+            }
         }
         let chunk = match pcm_rx.recv_timeout(Duration::from_millis(200)) {
             Ok(c) => {
                 silent_for = Duration::ZERO;
                 c
             }
+            // Apps and outputs send nothing while quiet (Windows loopback): that is silence, not a fault.
+            Err(mpsc::RecvTimeoutError::Timeout) if quiet_is_silence => vec![0.0; rate as usize / 5],
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // A device that stops delivering (unplugged without an error).
                 silent_for += Duration::from_millis(200);
@@ -227,7 +353,7 @@ fn run(
             ts += PACKET_SAMPLES as u64;
         }
     }
-    drop(stream);
+    drop(source);
     if let Some(e) = error {
         failed(e);
     }
