@@ -178,3 +178,69 @@ async fn a_talk_channel_is_an_audio_source() {
     core.audio.listener_left(&src.id);
     srv.stop();
 }
+
+/// The SM's all call reaches every channel; someone listening to a channel
+/// hears it from their own.
+#[tokio::test(flavor = "multi_thread")]
+async fn all_call_and_listening() {
+    use mumble_core::proto::mumble::voice_target::Target;
+
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let core = Core::start(CoreConfig { data_dir: None, networks: vec![], discovery: false }, vec![]);
+    let srv = server::start(
+        core.clone(),
+        ServerConfig { listen: "127.0.0.1:0".parse().unwrap(), view_passcode: "crew".into(), edit_passcode: "sm".into(), name: "Booth".into(), talk_port: Some(free) },
+    )
+    .await
+    .unwrap();
+    let st = core.intercom.state();
+    let fp = st["fingerprint"].as_str().unwrap().to_string();
+    let id = |name: &str| st["channels"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["id"].as_u64().unwrap() as u32;
+    let (sm_ch, lighting, fly) = (id("Stage Manager"), id("Lighting"), id("Fly"));
+
+    let (sm, _sm_rx) = join(free, &fp, "SM", "sm").await.unwrap();
+    let (lx, mut lx_rx) = join(free, &fp, "LX", "crew").await.unwrap();
+    let (rail, mut rail_rx) = join(free, &fp, "Rail", "crew").await.unwrap();
+    sm.join_channel(sm_ch).unwrap();
+    lx.join_channel(lighting).unwrap();
+    rail.join_channel(fly).unwrap();
+    until(&core, "everyone placed", |s| s["users"].as_array().unwrap().iter().filter(|u| u["channel"] != 0).count() == 3).await;
+
+    async fn hears(rx: &mut UnboundedReceiver<Event>) -> bool {
+        timeout(Duration::from_secs(2), async {
+            loop {
+                if let Some(Event::Audio(_)) = rx.recv().await {
+                    return;
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+    fn send(c: &Client, target: u8) {
+        for n in 0..10u64 {
+            let _ = c.send_audio(AudioFrame { target, frame_number: n, opus: vec![0xF8, 0xFF, 0xFE, n as u8], is_terminator: n == 9, position: None });
+        }
+    }
+
+    // All call: everyone hears the SM, whatever their channel.
+    sm.set_voice_target(1, vec![Target { channel_id: Some(0), children: Some(true), ..Default::default() }]).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    send(&sm, 1);
+    assert!(hears(&mut lx_rx).await, "Lighting hears the all call");
+    assert!(hears(&mut rail_rx).await, "Fly hears the all call");
+
+    // The rail listens to Lighting and hears it from Fly.
+    rail.start_listening(vec![lighting]).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    while rail_rx.try_recv().is_ok() {}
+    send(&lx, 0);
+    assert!(hears(&mut rail_rx).await, "the rail hears Lighting while listening");
+    rail.stop_listening(vec![lighting]).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    while rail_rx.try_recv().is_ok() {}
+    send(&lx, 0);
+    assert!(!hears(&mut rail_rx).await, "and not once it stops");
+
+    srv.stop();
+}

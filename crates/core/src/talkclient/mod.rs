@@ -34,6 +34,11 @@ const RECONNECT_FIRST_WAIT: Duration = Duration::from_secs(1);
 const RECONNECT_MAX_WAIT: Duration = Duration::from_secs(15);
 /// A show computer keeps trying for the whole show.
 const RECONNECT_WINDOW: Duration = Duration::from_secs(4 * 60 * 60);
+/// The voice target for an all call: every channel on the server.
+const ALL_CALL: u8 = 1;
+/// A call light is a text message starting with this: Theater Show View
+/// flashes the screen, other Mumble apps (TheaterTalk) show the message.
+const CALL_LIGHT: &str = "💡 Call light";
 
 /// Where to connect, worked out by the app from its settings and the server's state.
 #[derive(Debug, Clone, Deserialize)]
@@ -101,6 +106,7 @@ impl TalkClient {
                 return Err(message);
             }
         };
+        setup(&client);
         let state = client.state();
         let (bitrate, frames) = bandwidth::fit(state.max_bandwidth, BITRATE, PACKET_FRAMES, Overhead { positional: false, tcp: false });
         let tx = Transmitter::new(TransmitMode::PushToTalk, frames * 10, bitrate).map_err(|e| e.to_string())?;
@@ -151,10 +157,32 @@ impl TalkClient {
 
     /// The push-to-talk button, held or let go.
     pub fn push_to_talk(&self, pressed: bool) {
+        self.press(pressed, 0);
+    }
+
+    /// The all-call button: held, it talks to every channel at once.
+    pub fn all_call(&self, pressed: bool) {
+        self.press(pressed, ALL_CALL);
+    }
+
+    fn press(&self, pressed: bool, target: u8) {
         if let Some(s) = self.current() {
-            s.tx.lock().unwrap().ptt_pressed = pressed;
+            let mut tx = s.tx.lock().unwrap();
+            // Letting go keeps the target, so the last packet goes to the same people.
+            if pressed {
+                tx.target = target;
+            } else if tx.target != target {
+                return;
+            }
+            tx.ptt_pressed = pressed;
+            drop(tx);
             self.emit.emit("talk", s.state());
         }
+    }
+
+    /// Hear another channel as well as the one joined.
+    pub fn listen(&self, channel: u32, on: bool) -> Result<(), String> {
+        self.with(|s| if on { s.client().start_listening(vec![channel]) } else { s.client().stop_listening(vec![channel]) })
     }
 
     pub fn join(&self, channel: u32) -> Result<(), String> {
@@ -191,6 +219,15 @@ impl TalkClient {
         self.with(|s| {
             let channel = s.client().state().own_user().map(|u| u.channel_id).unwrap_or(0);
             s.client().send_text_to_channel(channel, escape_html(text))
+        })
+    }
+
+    /// Flash someone's screen (a session), or everyone's in a channel.
+    pub fn call_light(&self, session: Option<u32>, channel: Option<u32>) -> Result<(), String> {
+        self.with(|s| match (session, channel) {
+            (Some(u), _) => s.client().send_text_to_user(u, CALL_LIGHT),
+            (None, Some(c)) => s.client().send_text_to_channel(c, CALL_LIGHT),
+            (None, None) => Ok(()),
         })
     }
 
@@ -236,6 +273,7 @@ impl Session {
                     "muted": u.self_mute || u.mute || u.suppress,
                     "deafened": u.self_deaf || u.deaf,
                     "talking": if me { transmitting } else { talking.contains(&u.session) },
+                    "listening": u.listening_channels.iter().collect::<Vec<_>>(),
                     "me": me,
                 })
             }).collect::<Vec<_>>(),
@@ -246,6 +284,8 @@ impl Session {
             "serverMuted": own.is_some_and(|u| u.mute || u.suppress),
             "transmitting": transmitting,
             "pressed": tx.ptt_pressed,
+            "allCall": tx.ptt_pressed && tx.target == ALL_CALL,
+            "listening": own.map(|u| u.listening_channels.iter().collect::<Vec<_>>()).unwrap_or_default(),
             "level": tx.level_db(),
         })
     }
@@ -291,12 +331,13 @@ async fn pump(owner: std::sync::Weak<TalkClient>, s: Arc<Session>, mut rx: mpsc:
                 Some(Event::TextMessage { actor, channels, trees, message, .. }) => {
                     let state = s.client().state();
                     let sender = actor.and_then(|a| state.users.get(&a)).map(|u| u.name.clone()).unwrap_or_else(|| "Server".into());
+                    let text = html_to_plain(&message);
+                    let private = channels.is_empty() && trees.is_empty();
                     if let Some(o) = owner.upgrade() {
-                        o.emit.emit("talk-chat", json!({
-                            "sender": sender,
-                            "text": html_to_plain(&message),
-                            "private": channels.is_empty() && trees.is_empty(),
-                        }));
+                        if text.trim_start().starts_with(CALL_LIGHT) {
+                            o.emit.emit("talk-call", json!({ "sender": sender, "private": private }));
+                        }
+                        o.emit.emit("talk-chat", json!({ "sender": sender, "text": text, "private": private }));
                     }
                     None
                 }
@@ -339,6 +380,15 @@ async fn pump(owner: std::sync::Weak<TalkClient>, s: Arc<Session>, mut rx: mpsc:
     }
 }
 
+/// What every connection needs: the all-call target.
+fn setup(client: &Client) {
+    use mumble_core::proto::mumble::voice_target::Target;
+    let everyone = Target { channel_id: Some(0), children: Some(true), ..Default::default() };
+    if let Err(e) = client.set_voice_target(u32::from(ALL_CALL), vec![everyone]) {
+        log::warn!("talk: no all call: {e}");
+    }
+}
+
 fn end(owner: &std::sync::Weak<TalkClient>, s: &Session, message: String) {
     s.audio.lock().unwrap().take();
     if let Some(o) = owner.upgrade() {
@@ -369,6 +419,7 @@ async fn reconnect(o: &TalkClient, s: &Session, why: String) -> Result<mpsc::Unb
     let old = s.client().state();
     let channel = old.own_user().map(|u| u.channel_id);
     let (mute, deaf) = old.own_user().map(|u| (u.self_mute, u.self_deaf)).unwrap_or_default();
+    let listening: Vec<u32> = old.own_user().map(|u| u.listening_channels.iter().copied().collect()).unwrap_or_default();
     s.mixer.lock().unwrap().clear();
     let deadline = Instant::now() + RECONNECT_WINDOW;
     let mut wait = RECONNECT_FIRST_WAIT;
@@ -389,6 +440,11 @@ async fn reconnect(o: &TalkClient, s: &Session, why: String) -> Result<mpsc::Unb
                     return Err(String::new());
                 }
                 *s.client.write().unwrap() = client.clone();
+                setup(&client);
+                let listening: Vec<u32> = listening.iter().copied().filter(|c| client.state().channels.contains_key(c)).collect();
+                if !listening.is_empty() {
+                    let _ = client.start_listening(listening);
+                }
                 if let Some(ch) = channel.filter(|&c| c != 0 && client.state().channels.contains_key(&c)) {
                     let _ = client.join_channel(ch);
                 }

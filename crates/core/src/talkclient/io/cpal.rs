@@ -1,6 +1,5 @@
 //! This computer's microphone and speakers for talk, through cpal (from
-//! TheaterTalk's desktop audio path). The streams aren't `Send` on every
-//! platform, so they live on their own thread for as long as [`AudioIo`] does.
+//! TheaterTalk's desktop audio path).
 
 use std::any::Any;
 use std::collections::VecDeque;
@@ -10,61 +9,11 @@ use anyhow::{Context, Result, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use mumble_audio::{FRAME_SAMPLES, Mixer, Resampler, SAMPLE_RATE, Transmitter};
-use std::sync::mpsc as std_mpsc;
-use std::thread::JoinHandle;
 use tokio::sync::mpsc;
 
-use mumble_core::Client;
+use super::SharedClient;
 
-/// The connection the microphone sends to. Shared so that a reconnect can
-/// swap in the new connection while audio keeps running.
-pub(super) type SharedClient = Arc<std::sync::RwLock<Client>>;
-
-pub(super) struct AudioIo {
-    stop: std_mpsc::Sender<()>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl AudioIo {
-    /// Starts playback and, if possible, capture. Playback failing is an
-    /// error; capture failing (no microphone permission, no input route) is
-    /// returned as a warning so the user can still listen.
-    pub fn start(
-        client: SharedClient,
-        mixer: Arc<Mutex<Mixer>>,
-        tx: Arc<Mutex<Transmitter>>,
-        rt: tokio::runtime::Handle,
-    ) -> Result<(Self, Option<String>)> {
-        let (stop, stop_rx) = std_mpsc::channel::<()>();
-        let (ready_tx, ready_rx) = std_mpsc::channel::<Result<Option<String>>>();
-        let thread = std::thread::Builder::new().name("talk-audio".into()).spawn(move || {
-            match open_streams(client, mixer, tx, &rt) {
-                Ok((streams, warning)) => {
-                    let _ = ready_tx.send(Ok(warning));
-                    // Wait until told to stop (or the handle is dropped).
-                    let _ = stop_rx.recv();
-                    drop(streams);
-                }
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e));
-                }
-            }
-        })?;
-        let warning = ready_rx.recv().context("audio thread exited")??;
-        Ok((Self { stop, thread: Some(thread) }, warning))
-    }
-}
-
-impl Drop for AudioIo {
-    fn drop(&mut self) {
-        let _ = self.stop.send(());
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
-}
-
-fn open_streams(
+pub(super) fn open_streams(
     client: SharedClient,
     mixer: Arc<Mutex<Mixer>>,
     tx: Arc<Mutex<Transmitter>>,
@@ -103,24 +52,13 @@ fn open_input(
     }
 
     // Captured audio goes to the network runtime, which encodes and sends it.
-    let (pcm_tx, mut pcm_rx) = mpsc::unbounded_channel::<Vec<f32>>();
+    let pcm_tx = super::send_captured(client, tx, rt);
     let in_stream = match in_cfg.sample_format() {
         cpal::SampleFormat::F32 => build_input::<f32>(&input, &in_cfg, pcm_tx)?,
         cpal::SampleFormat::I16 => build_input::<i16>(&input, &in_cfg, pcm_tx)?,
         f => bail!("unsupported microphone sample format {f:?}"),
     };
     in_stream.play()?;
-    rt.spawn(async move {
-        while let Some(pcm) = pcm_rx.recv().await {
-            let frames = tx.lock().unwrap().push(&pcm);
-            // While reconnecting the old connection is closed and frames
-            // are dropped; the new one is picked up as soon as it is in.
-            let current = client.read().unwrap().clone();
-            for f in frames {
-                let _ = current.send_audio(f);
-            }
-        }
-    });
     Ok(in_stream)
 }
 

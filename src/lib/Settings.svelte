@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, canEdit, exportAllNotes, followKeys, importAllNotes, keyName, saveFollowKeys, saveSettings, saveTalkKey, setZoom, talkKey, zoom } from './store.svelte';
+  import { app, canEdit, exportAllNotes, followKeys, importAllNotes, keyName, saveFollowKeys, saveSettings, saveTalkKey, setZoom, talkKey, zoom, accelName, accelOf, setTalkGlobalKey, talkGlobalKey } from './store.svelte';
   import type { Settings } from './types';
   import { getVersion } from '@tauri-apps/api/app';
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -27,12 +27,26 @@
   const noteShows = $derived(new Set(app.notes.map((n) => n.scope)).size);
 
   // Keys that move the script follower's line: press one to choose it.
-  let capturing = $state<'next' | 'back' | 'talk' | null>(null);
+  let capturing = $state<'next' | 'back' | 'talk' | 'anywhere' | null>(null);
+  let anywhereHint = $state('');
   function captureKey(e: KeyboardEvent) {
     if (!capturing) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') return void (capturing = null);
+    if (capturing === 'anywhere') {
+      if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab', 'Fn'].includes(e.key)) return; // wait for the key itself
+      const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+      // A plain letter or number would stop typing it in every app.
+      if (plain && !/^(F\d+|Pause|ScrollLock|Insert|Help|Numpad.*|Media.*|Audio.*)$/.test(e.code)) {
+        anywhereHint = `${keyName(e.key)} on its own would stop working in other apps: hold ${/Mac/.test(navigator.userAgent) ? '⌥ or ⌃' : 'Alt or Ctrl'} with it, or use a function key like F13.`;
+        return;
+      }
+      anywhereHint = '';
+      capturing = null;
+      void setTalkGlobalKey(accelOf(e));
+      return;
+    }
     if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(e.key) || e.metaKey || e.ctrlKey) return;
     if (capturing === 'talk') {
       talkKey.key = e.key;
@@ -208,7 +222,7 @@
         While this app follows the script (Follow the script, in the script view), these keys move the line for every app. Click a key above,
         then press the key or clicker button to use. Presentation clickers usually send Page Down and Page Up, or the arrow keys.
       </p>
-      {#if status?.talk}
+      {#if status?.talk && status.globalKeys}
         <div class="keys">
           <span>Talk key</span>
           <span class="keyrow">
@@ -219,6 +233,27 @@
           </span>
         </div>
         <p class="dim small">While this app is in front and on talk, hold this key to talk (a foot pedal that types a key works too).</p>
+        <div class="keys">
+          <span>Talk key anywhere</span>
+          <span class="keyrow">
+            Hold to talk
+            <button
+              type="button"
+              class:capturing={capturing === 'anywhere'}
+              onclick={() => ((capturing = 'anywhere'), (anywhereHint = ''))}
+              onkeydown={captureKey}
+              onblur={() => (capturing = null)}
+            >
+              {capturing === 'anywhere' ? 'Press a key…' : accelName(talkGlobalKey.key)}
+            </button>
+            {#if talkGlobalKey.key}<button type="button" class="linkish" onclick={() => setTalkGlobalKey('')}>Clear</button>{/if}
+          </span>
+        </div>
+        {#if anywhereHint}<p class="small warn">{anywhereHint}</p>{/if}
+        <p class="dim small">
+          Works while another app, such as QLab or Eos, is in front. This app keeps the key, so other apps no longer see it: pick one you
+          don't use, like F13 or ⌥` (Alt+` on Windows).
+        </p>
       {/if}
     </fieldset>
 

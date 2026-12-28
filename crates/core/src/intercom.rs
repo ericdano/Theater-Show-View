@@ -17,18 +17,18 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use mumble_server::{ChannelSpec, ServerHandle, Settings};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::Emit;
+use crate::show::{SavedTalk, TalkChannel};
 
 pub const DEFAULT_PORT: u16 = mumble_server::DEFAULT_PORT;
 /// How often who is on and who is talking is checked for changes.
 const WATCH: Duration = Duration::from_millis(150);
-/// Channels a new show starts with, under the server's own (root) channel.
 /// Binding again after a stop: tries, 100 ms apart.
 const RESTART_TRIES: u32 = 10;
-const DEFAULT_CHANNELS: [&str; 5] = ["Stage Manager", "Lighting", "Sound", "Deck", "Fly"];
+/// Channels a new show starts with, under the server's own (root) channel.
+const DEFAULT_CHANNELS: [&str; 5] = crate::show::DEFAULT_TALK_CHANNELS;
 
 /// How to run it, from the share settings.
 #[derive(Debug, Clone)]
@@ -41,17 +41,6 @@ pub struct TalkConfig {
     pub view_passcode: String,
     /// The edit passcode, accepted as well.
     pub edit_passcode: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-struct SavedChannel {
-    id: u32,
-    name: String,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Saved {
-    channels: Vec<SavedChannel>,
 }
 
 pub struct Intercom {
@@ -268,7 +257,7 @@ impl Intercom {
     }
 
     fn saved_channels(&self) -> Vec<ChannelSpec> {
-        let saved: Option<Saved> = self.store.as_deref().and_then(crate::store::load_json);
+        let saved: Option<SavedTalk> = self.store.as_deref().and_then(crate::store::load_json);
         match saved {
             Some(s) => s.channels.into_iter().map(|c| ChannelSpec { id: Some(c.id), parent: 0, name: c.name }).collect(),
             None => DEFAULT_CHANNELS.iter().map(|n| ChannelSpec { id: None, parent: 0, name: (*n).into() }).collect(),
@@ -282,13 +271,13 @@ impl Intercom {
                 .channels
                 .into_iter()
                 .filter(|c| c.parent == Some(0))
-                .map(|c| SavedChannel { id: c.id, name: c.name })
+                .map(|c| TalkChannel { id: c.id, name: c.name })
                 .collect::<Vec<_>>()
         });
         if self.inner.lock().unwrap().server.is_none() {
             return;
         }
-        if let Err(e) = crate::store::save_json(path, &Saved { channels }) {
+        if let Err(e) = crate::store::save_json(path, &SavedTalk { channels }) {
             log::error!("could not save talk channels: {e}");
         }
     }

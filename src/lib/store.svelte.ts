@@ -3,6 +3,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { UserAttentionType, getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   Crew,
@@ -33,6 +34,8 @@ export const app = $state({
   talk: { state: 'off' } as TalkState,
   /** Text messages on talk, newest last. */
   talkMessages: [] as TalkMessage[],
+  /** A call light from someone on talk, flashing until dismissed. */
+  callLight: null as { sender: string; at: number } | null,
   /** The show's script (null: none imported yet) and its cue marks. */
   script: null as Script | null,
   marks: [] as CueMark[],
@@ -171,6 +174,14 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
   talk: (p: TalkState) => {
     app.talk = p;
   },
+  'talk-call': (p: { sender: string }) => {
+    app.callLight = { sender: p.sender, at: Date.now() };
+    try {
+      void getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => {});
+    } catch {
+      // Not in the app (a browser).
+    }
+  },
   'talk-chat': (p: Omit<TalkMessage, 'at'>) => {
     app.talkMessages = [...app.talkMessages.slice(-49), { ...p, at: Date.now() }];
   },
@@ -221,6 +232,7 @@ export async function start() {
   await refreshStatus();
   const s = await call<EngineState>('get_state');
   if (s) applyState(s);
+  if (app.status?.globalKeys && talkGlobalKey.key) void setTalkGlobalKey(talkGlobalKey.key);
 }
 
 /** Sends a request to the engine: through the app, or (TV screens) straight to the server. */
@@ -1010,8 +1022,8 @@ export async function joinTalk() {
   }
 }
 
-/** Push-to-talk, join a channel, mute, deafen, a message, or leave. */
-export async function talkAction(what: 'ptt' | 'join' | 'mute' | 'deaf' | 'message' | 'disconnect', args?: Record<string, unknown>) {
+/** Push-to-talk, all call, listen to a channel, join one, mute, deafen, a message, or leave. */
+export async function talkAction(what: 'ptt' | 'allcall' | 'listen' | 'call' | 'join' | 'mute' | 'deaf' | 'message' | 'disconnect', args?: Record<string, unknown>) {
   try {
     await invoke('talk', { what, args: args ?? null });
   } catch (e) {
@@ -1024,18 +1036,70 @@ let pttHeld = false;
 export function pushToTalk(on: boolean) {
   if (on === pttHeld || app.talk.state !== 'connected') {
     if (!on) pttHeld = false;
-    if (!on && app.talk.transmitting) void talkAction('ptt', { on: false });
+    if (!on && app.talk.transmitting && !app.talk.allCall) void talkAction('ptt', { on: false });
     return;
   }
   pttHeld = on;
   void talkAction('ptt', { on });
 }
 
+let allCallHeld = false;
+/** Hold to talk to every channel at once (the stage manager's all call). */
+export function allCall(on: boolean) {
+  if (on === allCallHeld || (on && app.talk.state !== 'connected')) return;
+  allCallHeld = on;
+  void talkAction('allcall', { on });
+}
+
+/** Flash someone's screen: a person on talk, or everyone in a channel. */
+export const callLight = (to: { session: number } | { channel: number }) => talkAction('call', to);
+
+/** Hear another channel as well as the one joined, or stop. */
+export const talkListen = (channel: number, on: boolean) => talkAction('listen', { channel, on });
+
 /** The key held to talk, chosen on each computer. */
 const TALK_KEY = 'cueview.talkKey';
 export const talkKey = $state({ key: localStorage.getItem(TALK_KEY) ?? '`' });
 export function saveTalkKey() {
   localStorage.setItem(TALK_KEY, talkKey.key);
+}
+
+/** The talk key that works while another app (QLab, Eos…) is in front:
+ *  an accelerator such as `F13` or `Alt+Backquote`, or '' for none. */
+const TALK_GLOBAL_KEY = 'cueview.talkGlobalKey';
+export const talkGlobalKey = $state({ key: localStorage.getItem(TALK_GLOBAL_KEY) ?? '' });
+export async function setTalkGlobalKey(key: string) {
+  try {
+    await invoke('talk_global_key', { key });
+    talkGlobalKey.key = key;
+    localStorage.setItem(TALK_GLOBAL_KEY, key);
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+const IS_MAC = /Mac/i.test(navigator.userAgent);
+/** `Alt+Backquote` → `⌥\`` on a Mac, `Alt+\`` elsewhere. */
+export function accelName(accel: string) {
+  if (!accel) return 'None';
+  const mods: Record<string, string> = IS_MAC
+    ? { Control: '⌃', Alt: '⌥', Shift: '⇧', Super: '⌘' }
+    : { Control: 'Ctrl+', Alt: 'Alt+', Shift: 'Shift+', Super: 'Win+' };
+  const keys: Record<string, string> = {
+    Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'",
+    Comma: ',', Period: '.', Slash: '/', Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+  };
+  return accel
+    .split('+')
+    .map((p) => mods[p] ?? keys[p] ?? p.replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num '))
+    .join('');
+}
+
+/** The accelerator for a key press: modifiers, then the key's position
+ *  (`e.code`), so it reads the same whatever the keyboard layout. */
+export function accelOf(e: KeyboardEvent) {
+  const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
+  return [...mods, e.code].join('+');
 }
 
 // Talk is managed on the server: channels, and muting or removing people (edit passcode).

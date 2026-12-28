@@ -3,14 +3,20 @@
 //! The app connects to the talk server built into the Theater Show View
 //! server: its own when it shares, or the server it is a client of. The
 //! port and the certificate come from the server's state, the passcode from
-//! Settings. Mac and Windows for now; phones and tablets come next.
+//! Settings. On phones and tablets `talk_mobile.rs` adds what the system
+//! needs: the microphone permission, audio that keeps going with the screen
+//! locked, and controls on the lock screen (iOS) or in a notification (Android).
 
 use serde_json::Value;
 
 use crate::AppState;
 
-#[cfg(any(target_os = "macos", windows))]
-mod desktop {
+#[cfg(any(target_os = "ios", target_os = "android"))]
+#[path = "talk_mobile.rs"]
+mod mobile;
+
+#[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
+mod client {
     use std::sync::Arc;
 
     use cueview_core::talkclient::{TalkClient, Target};
@@ -21,7 +27,14 @@ mod desktop {
     pub type Client = Arc<TalkClient>;
 
     pub fn new(app: &tauri::AppHandle) -> Client {
-        TalkClient::new(Arc::new(crate::TauriEmit(app.clone())))
+        #[cfg(any(target_os = "macos", windows))]
+        let emit = Arc::new(crate::TauriEmit(app.clone()));
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let emit = super::mobile::LockScreen::new(app);
+        let client = TalkClient::new(emit);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        super::mobile::set_client(&client);
+        client
     }
 
     /// Where talk is for this app now. `port` and `fingerprint` are what
@@ -68,6 +81,9 @@ mod desktop {
         let flag = || args["on"].as_bool().unwrap_or(false);
         match what {
             "ptt" => c.push_to_talk(flag()),
+            "allcall" => c.all_call(flag()),
+            "call" => c.call_light(args["session"].as_u64().map(|v| v as u32), args["channel"].as_u64().map(|v| v as u32))?,
+            "listen" => c.listen(args["channel"].as_u64().ok_or("which channel?")? as u32, flag())?,
             "join" => c.join(args["channel"].as_u64().ok_or("which channel?")? as u32)?,
             "mute" => c.set_mute(flag())?,
             "deaf" => c.set_deaf(flag())?,
@@ -77,6 +93,25 @@ mod desktop {
             _ => return Err(format!("unknown talk action {what}")),
         }
         Ok(Value::Null)
+    }
+
+    /// The talk key that works with another app in front, such as QLab or
+    /// Eos: hold it to talk, let go to stop. `key` is an accelerator like
+    /// `F13` or `Alt+Backquote`; empty turns it off. The system keeps the key
+    /// for this app while it is set, so other apps no longer see it.
+    #[cfg(any(target_os = "macos", windows))]
+    pub fn set_global_key(app: &tauri::AppHandle, c: &Client, key: &str) -> Result<(), String> {
+        use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+        let keys = app.global_shortcut();
+        keys.unregister_all().map_err(|e| e.to_string())?;
+        let key = key.trim();
+        if key.is_empty() {
+            return Ok(());
+        }
+        let shortcut: Shortcut = key.parse().map_err(|e| format!("{key} can't be the talk key: {e}"))?;
+        let c = c.clone();
+        keys.on_shortcut(shortcut, move |_, _, e| c.push_to_talk(e.state == ShortcutState::Pressed))
+            .map_err(|e| format!("Couldn't take {key} as the talk key: another app may be using it ({e})."))
     }
 
     fn first_nonempty(names: &[&str]) -> String {
@@ -105,48 +140,66 @@ mod desktop {
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
-pub use desktop::{Client, new};
+#[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
+pub use client::{Client, new};
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "ios", target_os = "android")))]
 pub type Client = ();
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "ios", target_os = "android")))]
 pub fn new(_: &tauri::AppHandle) -> Client {}
 
 /// Join talk. `port` and `fingerprint` come from a remote server's state.
 #[tauri::command]
 pub async fn talk_connect(state: tauri::State<'_, AppState>, port: u16, fingerprint: String) -> Result<(), String> {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
     {
-        let target = desktop::target(&state, port, fingerprint).await?;
+        let target = client::target(&state, port, fingerprint).await?;
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        mobile::prepare().await?;
         state.talk.connect(target).await
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", windows, target_os = "ios", target_os = "android")))]
     {
         let _ = (state, port, fingerprint);
-        Err("Talk isn't in this version for phones and tablets yet: use TheaterTalk.".into())
+        Err("Talk isn't in this version.".into())
     }
 }
 
-/// Everything else talk does: `ptt` {on}, `join` {channel}, `mute` {on},
+/// Everything else talk does: `ptt` {on}, `allcall` {on}, `listen`
+/// {channel, on}, `call` {session or channel} (a call light), `join` {channel}, `mute` {on},
 /// `deaf` {on}, `message` {text}, `disconnect`, `state`.
 #[tauri::command]
 pub fn talk(state: tauri::State<'_, AppState>, what: String, args: Option<Value>) -> Result<Value, String> {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
     {
-        desktop::call(&state.talk, &what, &args.unwrap_or(Value::Null))
+        client::call(&state.talk, &what, &args.unwrap_or(Value::Null))
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", windows, target_os = "ios", target_os = "android")))]
     {
         let _ = (state, args);
         if what == "state" { Ok(serde_json::json!({ "state": "off" })) } else { Err("Talk isn't in this version yet.".into()) }
     }
 }
 
+/// Set (or, with an empty key, clear) the talk key that works while another
+/// app is in front.
+#[tauri::command]
+pub fn talk_global_key(app: tauri::AppHandle, state: tauri::State<'_, AppState>, key: String) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        client::set_global_key(&app, &state.talk, &key)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (app, state, key);
+        Ok(())
+    }
+}
+
 /// Leave talk when the app switches server or mode.
 pub fn leave(state: &AppState) {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
     state.talk.disconnect();
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", windows, target_os = "ios", target_os = "android")))]
     let _ = state;
 }

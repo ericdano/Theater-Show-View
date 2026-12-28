@@ -113,7 +113,7 @@ struct AppState {
     settings: Mutex<Settings>,
     backend: Mutex<Backend>,
     /// This app's own talk connection (the intercom).
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", windows, target_os = "ios", target_os = "android")), allow(dead_code))]
     talk: talk::Client,
 }
 
@@ -215,7 +215,9 @@ impl AppState {
             "clientOnly": CLIENT_ONLY,
             "demo": matches!(&*backend, Backend::Demo { .. }),
             "updates": updates_kind(),
-            "talk": cfg!(any(target_os = "macos", windows)),
+            "talk": cfg!(any(target_os = "macos", windows, target_os = "ios", target_os = "android")),
+            // A talk key that works with another app in front.
+            "globalKeys": cfg!(any(target_os = "macos", windows)),
         })
     }
 }
@@ -597,6 +599,8 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(any(target_os = "macos", windows))]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -659,7 +663,8 @@ pub fn run() {
             menu_state,
             set_zoom,
             talk::talk_connect,
-            talk::talk
+            talk::talk,
+            talk::talk_global_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running Theater Show View");

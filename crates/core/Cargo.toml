@@ -34,10 +34,21 @@ quick-xml = { version = "0.42", optional = true }
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 cpal = "0.18"
 opus = "0.4"
+
+# Talk from this device (src/talkclient): jitter buffer, mixer, push-to-talk.
+[target.'cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))'.dependencies]
 mumble-core = { path = "../mumble-core" }
-# Talk from this computer (src/talkclient): jitter buffer, mixer, push-to-talk.
 mumble-audio = { path = "../mumble-audio" }
 anyhow = "1"
+
+# Talk on iPhone and iPad: one Voice-Processing I/O unit (src/talkclient/io/ios.rs).
+[target.'cfg(target_os = "ios")'.dependencies]
+coreaudio-rs = { version = "0.14.2", default-features = false, features = ["audio_toolbox", "core_audio"] }
+
+# Talk on Android: AAudio voice-call streams (src/talkclient/io/android.rs),
+# which need Android 9 (API 28), the app's minimum.
+[target.'cfg(target_os = "android")'.dependencies]
+ndk = { version = "0.9", default-features = false, features = ["audio", "api-level-28"] }
 
 # Talk: the Mumble server built into the Theater Show View server (see
 # src/intercom.rs). Pure Rust, so the headless server has it on Linux too.

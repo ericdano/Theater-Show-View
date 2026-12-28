@@ -30,10 +30,19 @@ if-addrs = "0.15"
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 cueview-core = { path = "../crates/core", features = ["script-import"] }
 
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# The talk key that works while another app is in front (see src/talk.rs).
+tauri-plugin-global-shortcut = "2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Sparkle auto-update (see src/updates.rs).
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSDictionary", "NSError", "NSObject", "NSPathUtilities", "NSString"] }
+
+# Talk on Android: the notification and its buttons (src/talk_mobile.rs, Talk.kt).
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 # Auto-update from GitHub releases (see src/updater.rs).

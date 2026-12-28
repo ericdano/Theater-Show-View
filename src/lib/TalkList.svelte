@@ -2,13 +2,14 @@
   Talk in the device list: the show's intercom, built into the Theater Show
   View server. Everyone sees the channels and who is on them (and who is
   talking); this computer can join, hold to talk (the button, or the talk key
-  set in Settings), move between channels, and send messages. With the edit
-  passcode: add, rename and remove channels, and mute or remove people.
+  set in Settings), move between channels, listen to other channels too, and
+  send messages, and flash someone's screen (the call light). With the edit passcode: the all call (every channel at once),
+  add, rename and remove channels, and mute or remove people.
   TheaterTalk and other Mumble apps join the same channels.
 -->
 <script lang="ts">
   import {
-    app, joinTalk, keyName, pushToTalk, talkAction, talkAddChannel, talkKey, talkKickUser, talkMuteUser, talkRemoveChannel,
+    accelName, allCall, app, callLight, joinTalk, talkListen, keyName, pushToTalk, talkGlobalKey, talkAction, talkAddChannel, talkKey, talkKickUser, talkMuteUser, talkRemoveChannel,
     talkRenameChannel, confirmAction,
   } from './store.svelte';
   import type { IntercomUser } from './types';
@@ -28,6 +29,7 @@
   const channels = $derived(ic?.channels.filter((c) => c.parent != null) ?? []);
   const inChannel = (id: number) => (ic?.users ?? []).filter((u) => u.channel === id);
   const mine = (u: IntercomUser) => on && u.session === t.ownSession;
+  const hearing = (id: number) => on && (t.listening ?? []).includes(id);
 
   function toggle() {
     shut = !shut;
@@ -95,6 +97,9 @@
           {#if u.serverMuted}<span class="flag" title="Muted by the show's operator">muted</span>
           {:else if u.deafened}<span class="flag" title="Not listening">deaf</span>
           {:else if u.muted}<span class="flag" title="Muted">muted</span>{/if}
+          {#if on && !mine(u)}
+            <button class="icon call" title="Call light: flash {u.name}'s screen" aria-label="Call light for {u.name}" onclick={() => callLight({ session: u.session })}>💡</button>
+          {/if}
           {#if manage && !mine(u)}
             <span class="actions">
               <button class="icon" title={u.serverMuted ? `Let ${u.name} talk` : `Mute ${u.name}`} aria-label={u.serverMuted ? `Let ${u.name} talk` : `Mute ${u.name}`} onclick={() => talkMuteUser(u.session, !u.serverMuted)}>{u.serverMuted ? '🔇' : '🔈'}</button>
@@ -115,6 +120,16 @@
             <button class="cname" disabled={!on} onclick={() => join(id)} title={on ? (t.ownChannel === id ? "You're here" : `Move to ${name}`) : ''}>
               {name}
             </button>
+            {#if on && t.ownChannel !== id}
+              <button
+                class="icon ear"
+                class:hearing={hearing(id)}
+                aria-pressed={hearing(id)}
+                title={hearing(id) ? `Stop listening to ${name}` : `Listen to ${name} too`}
+                aria-label={hearing(id) ? `Stop listening to ${name}` : `Listen to ${name} too`}
+                onclick={() => talkListen(id, !hearing(id))}>👂</button
+              >
+            {/if}
             {#if manage && editable}
               <span class="actions">
                 <button class="icon" title="Rename {name}" aria-label="Rename {name}" onclick={() => ((renaming = id), (renameTo = name))}>✎</button>
@@ -142,7 +157,7 @@
         {#if on}
           <button
             class="ptt"
-            class:tx={t.transmitting}
+            class:tx={t.transmitting && !t.allCall}
             disabled={t.selfMute || t.selfDeaf || t.serverMuted || t.state !== 'connected'}
             onpointerdown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), pushToTalk(true))}
             onpointerup={() => pushToTalk(false)}
@@ -151,9 +166,25 @@
             onkeydown={(e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && (e.preventDefault(), pushToTalk(true))}
             onkeyup={(e) => (e.key === ' ' || e.key === 'Enter') && pushToTalk(false)}
           >
-            {t.serverMuted ? 'Muted by the operator' : t.transmitting ? 'Talking…' : 'Hold to talk'}
-            {#if !t.serverMuted}<span class="key">or hold {keyName(talkKey.key)}</span>{/if}
+            {t.serverMuted ? 'Muted by the operator' : t.transmitting && !t.allCall ? 'Talking…' : 'Hold to talk'}
+            {#if !t.serverMuted && app.status?.globalKeys}<span class="key">or hold {keyName(talkKey.key)}{#if talkGlobalKey.key} ({accelName(talkGlobalKey.key)} anywhere){/if}</span>{/if}
           </button>
+          {#if manage}
+            <button
+              class="allcall"
+              class:tx={t.allCall && t.transmitting}
+              disabled={t.selfMute || t.selfDeaf || t.serverMuted || t.state !== 'connected'}
+              title="Hold to talk to every channel at once"
+              onpointerdown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), allCall(true))}
+              onpointerup={() => allCall(false)}
+              onpointercancel={() => allCall(false)}
+              onlostpointercapture={() => allCall(false)}
+              onkeydown={(e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && (e.preventDefault(), allCall(true))}
+              onkeyup={(e) => (e.key === ' ' || e.key === 'Enter') && allCall(false)}
+            >
+              {t.allCall && t.transmitting ? 'All call…' : 'Hold for all call'}
+            </button>
+          {/if}
           <div class="row">
             <button class:on={t.selfMute} onclick={() => talkAction('mute', { on: !t.selfMute })} title="Stop sending (you still hear)">{t.selfMute ? 'Unmute' : 'Mute'}</button>
             <button class:on={t.selfDeaf} onclick={() => talkAction('deaf', { on: !t.selfDeaf })} title="Stop hearing talk">{t.selfDeaf ? 'Listen' : 'Deafen'}</button>
@@ -206,6 +237,12 @@
   .add input, .rename input { flex: 1; min-width: 0; }
   .ptt { display: flex; flex-direction: column; align-items: center; gap: 2px; width: calc(100% - 16px); margin: 8px 8px 4px; padding: 14px 8px; font-size: 16px; font-weight: 600; border-radius: 10px; user-select: none; touch-action: none; -webkit-user-select: none; }
   .ptt.tx { background: #b3261e; border-color: #ff6b5a; color: #fff; }
+  .allcall { width: calc(100% - 16px); margin: 0 8px 6px; padding: 8px; font-weight: 600; border-radius: 8px; user-select: none; touch-action: none; -webkit-user-select: none; }
+  .allcall.tx { background: #b36b00; border-color: #ffb13c; color: #fff; }
+  .call { flex: none; padding: 2px 4px; font-size: 12px; opacity: 0.35; background: none; border: none; cursor: pointer; }
+  .call:hover { opacity: 1; }
+  .ear { flex: none; padding: 2px 6px; font-size: 12px; opacity: 0.35; background: none; border: none; cursor: pointer; }
+  .ear:hover, .ear.hearing { opacity: 1; }
   .ptt .key { font-size: 11px; font-weight: 400; opacity: 0.7; }
   .join { width: calc(100% - 16px); margin: 6px 8px; }
   .row { display: flex; gap: 4px; padding: 0 8px; }

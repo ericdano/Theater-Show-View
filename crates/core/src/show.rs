@@ -1,6 +1,7 @@
 //! Show files: everything a show needs on one computer, in one file to keep,
 //! copy and open again. A show file (`*.theatershow`, JSON) holds the devices,
-//! cameras, Stage view boards, Deck Crew notes, and the script with its cue marks.
+//! cameras, Stage view boards, Deck Crew notes, the script with its cue marks,
+//! and the talk channels.
 //!
 //! The engine keeps working from its data folder, saving every change there as
 //! it happens, so nothing is lost if the computer stops. A show file is the
@@ -49,6 +50,34 @@ pub struct Content {
     /// Deck Crews (empty: the default A to D).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub crews: Vec<Crew>,
+    /// Talk channels (empty: the default ones, or for a show from before
+    /// talk, whatever this computer has).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub talk_channels: Vec<TalkChannel>,
+}
+
+/// A talk channel, under the server's own. Kept in the data folder as
+/// `intercom.json`, where the talk server saves each change.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TalkChannel {
+    pub id: u32,
+    pub name: String,
+}
+
+/// Channels a new show starts with.
+pub const DEFAULT_TALK_CHANNELS: [&str; 5] = ["Stage Manager", "Lighting", "Sound", "Deck", "Fly"];
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SavedTalk {
+    pub channels: Vec<TalkChannel>,
+}
+
+/// The data folder's talk channels; empty when they are the default ones.
+pub fn talk_channels(dir: &Path) -> Vec<TalkChannel> {
+    let saved: SavedTalk = load_json(&dir.join("intercom.json")).unwrap_or_default();
+    let defaults = saved.channels.iter().map(|c| c.name.as_str()).eq(DEFAULT_TALK_CHANNELS);
+    if defaults { Vec::new() } else { saved.channels }
 }
 
 /// A show file on disk.
@@ -183,6 +212,7 @@ impl Content {
             audio_sources: load_json(&dir.join("audio.json")).unwrap_or_default(),
             boards: load_json(&dir.join("boards.json")).unwrap_or_default(),
             notes: load_json(&dir.join("notes.json")).unwrap_or_default(),
+            talk_channels: talk_channels(dir),
         }
     }
 
@@ -195,6 +225,9 @@ impl Content {
         save_json(&dir.join("boards.json"), &self.boards).map_err(err)?;
         save_json(&dir.join("notes.json"), &self.notes).map_err(err)?;
         save_json(&dir.join("script.json"), &SavedScript { script: self.script.clone(), marks: self.marks.clone(), crews: self.crews.clone() }).map_err(err)?;
+        if !self.talk_channels.is_empty() {
+            save_json(&dir.join("intercom.json"), &SavedTalk { channels: self.talk_channels.clone() }).map_err(err)?;
+        }
         Ok(())
     }
 }
@@ -287,7 +320,12 @@ pub fn write(path: &Path, content: Content, passwords: bool) -> Result<(), Strin
 pub fn open(dir: &Path, path: &Path) -> Result<String, String> {
     let file = read(path)?;
     let mut content = file.content;
-    content.keep_passwords(&Content::load(dir));
+    let here = Content::load(dir);
+    content.keep_passwords(&here);
+    if content.talk_channels.is_empty() {
+        // Default channels, or a show from before talk: keep this computer's.
+        content.talk_channels = here.talk_channels;
+    }
     content.store(dir)?;
     let name = name_of(path);
     ShowState { name: name.clone(), path: absolute(path), saved: content.fingerprint(), passwords: file.passwords }.store(dir)?;
@@ -298,10 +336,11 @@ pub fn open(dir: &Path, path: &Path) -> Result<String, String> {
 /// cameras if asked. The engine must be stopped first and started again afterwards.
 pub fn new(dir: &Path, keep_equipment: bool) -> Result<(), String> {
     let old = Content::load(dir);
+    // Talk channels stay, like the intercom stations they stand for.
     let content = if keep_equipment {
-        Content { devices: old.devices, cameras: old.cameras, audio_sources: old.audio_sources, ..Content::default() }
+        Content { devices: old.devices, cameras: old.cameras, audio_sources: old.audio_sources, talk_channels: old.talk_channels, ..Content::default() }
     } else {
-        Content::default()
+        Content { talk_channels: old.talk_channels, ..Content::default() }
     };
     content.store(dir)?;
     // Not saved yet: an empty show has nothing to lose; one with devices does.

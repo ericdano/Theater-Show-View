@@ -39,7 +39,7 @@ pub mod script;
 pub mod server;
 pub mod show;
 pub mod store;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
 pub mod talkclient;
 pub mod tmix;
 pub mod usbcam;
@@ -374,6 +374,7 @@ impl Core {
             audio_sources: self.audio.configs(),
             boards: self.boards.snapshot(),
             notes: self.notes.list(),
+            talk_channels: self.data_dir.as_deref().map(show::talk_channels).unwrap_or_default(),
         }
     }
 

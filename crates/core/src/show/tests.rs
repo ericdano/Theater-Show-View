@@ -171,3 +171,33 @@ fn show_files_carry_the_script_and_its_marks() {
     assert_eq!(back.fingerprint(), c.fingerprint());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn show_files_carry_the_talk_channels() {
+    let dir = temp("talk");
+    let ch = |id: u32, name: &str| TalkChannel { id, name: name.into() };
+    let write_here = |chs: Vec<TalkChannel>| save_json(&dir.join("intercom.json"), &SavedTalk { channels: chs }).unwrap();
+
+    // The default channels count as none, so older shows don't look changed.
+    write_here(DEFAULT_TALK_CHANNELS.iter().enumerate().map(|(i, n)| ch(i as u32 + 1, n)).collect());
+    assert!(Content::load(&dir).talk_channels.is_empty());
+
+    // A show with its own channels brings them.
+    let file = dir.join("Chicago.theatershow");
+    write(&file, Content { talk_channels: vec![ch(1, "SM"), ch(2, "Spot ops")], ..Content::default() }, false).unwrap();
+    open(&dir, &file).unwrap();
+    assert_eq!(Content::load(&dir).talk_channels, vec![ch(1, "SM"), ch(2, "Spot ops")]);
+    assert!(!current(&dir).info(&Content::load(&dir)).modified);
+
+    // A show without any keeps this computer's, and isn't marked as changed.
+    let old = dir.join("Older.theatershow");
+    write(&old, Content::default(), false).unwrap();
+    open(&dir, &old).unwrap();
+    assert_eq!(Content::load(&dir).talk_channels, vec![ch(1, "SM"), ch(2, "Spot ops")]);
+    assert!(!current(&dir).info(&Content::load(&dir)).modified);
+
+    // So does a new show.
+    new(&dir, false).unwrap();
+    assert_eq!(Content::load(&dir).talk_channels.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}

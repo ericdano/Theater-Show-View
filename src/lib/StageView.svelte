@@ -11,7 +11,7 @@
 <script lang="ts">
   import { app, cameraName, canEdit, confirmAction, crewTitle, currentScope, displayName, removeServerBoard, saveServerBoard } from './store.svelte';
   import {
-    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, isListen, isScript, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
+    COLS, DEFAULT_UPCOMING, MIN_H, MIN_W, PANEL_KINDS, coversDevices, isCamera, isListen, isScript, isTalk, ROWS, addPanel, board, boardLayout, defaultPanels, ensureNotesPanel, ensurePanels, includeNewDevices,
     parseBoardLayout, raise, removePanel, resetBoard, saveBoard, sameLayout, useBoardLayout, type Panel, type PanelKind,
   } from './stage.svelte';
   import { COLOUR_LABELS, PRESETS, TIME_MODES, look, lookStyle, resetLook, saveLook, setColour, useLook, usePreset } from './stageLook.svelte';
@@ -22,6 +22,7 @@
   import NowPlaying from './NowPlaying.svelte';
   import CameraView from './CameraView.svelte';
   import ListenView from './ListenView.svelte';
+  import StageTalk from './StageTalk.svelte';
   import ScriptText from './ScriptText.svelte';
 
   /** A TV screen: the board only, no controls, nothing saved on this device. */
@@ -261,7 +262,8 @@
       (k) =>
         (!k.camera || app.cameras.length || isCamera(p.kind)) &&
         (!k.script || app.script || isScript(p.kind)) &&
-        (!k.audio || app.audio.length || isListen(p.kind)),
+        (!k.audio || app.audio.length || isListen(p.kind)) &&
+        (!k.talk || app.intercom?.running || isTalk(p.kind)),
     );
 
   /** Notes panel device choice: absent `include` means every device, including later ones. */
@@ -376,6 +378,9 @@
           {#if app.script}
             <button onclick={() => add('script')}><strong>Script</strong><span class="dim">Follows the show to the last cue</span></button>
           {/if}
+          {#if app.intercom?.running}
+            <button onclick={() => add('talk')}><strong>Talk</strong><span class="dim">Who is talking on each channel, and hold to talk</span></button>
+          {/if}
           {#if app.audio.length}
             <div class="mdev">Audio</div>
             {#each app.audio as a (a.id)}
@@ -484,8 +489,9 @@
       {@const cam = camPanel ? app.cameras.find((c) => c.id === p.cameraId) : undefined}
       {@const scriptPanel = isScript(p.kind)}
       {@const listenPanel = isListen(p.kind)}
+      {@const talkPanel = isTalk(p.kind)}
       {@const src = listenPanel ? app.audio.find((a) => a.id === p.audioId) : undefined}
-      {@const d = all || camPanel || scriptPanel || listenPanel ? undefined : app.devices[p.deviceId]}
+      {@const d = all || camPanel || scriptPanel || listenPanel || talkPanel ? undefined : app.devices[p.deviceId]}
       <section
         class="panel"
         class:dragging={dragging === p.id}
@@ -496,7 +502,7 @@
         style:width={narrow ? null : `${(p.w / COLS) * 100}%`}
         style:height={narrow ? stackHeight(p) : `${(p.h / ROWS) * 100}%`}
         class:campanel={camPanel}
-        aria-label={all ? 'Deck Crew notes' : scriptPanel ? 'Script' : listenPanel ? `Listen: ${src?.name ?? 'removed'}` : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${d?.config.kind === 'music' ? 'Now playing' : kindLabel(p.kind)}`}
+        aria-label={all ? 'Deck Crew notes' : scriptPanel ? 'Script' : talkPanel ? 'Talk' : listenPanel ? `Listen: ${src?.name ?? 'removed'}` : camPanel ? `Camera: ${cam ? cameraName(cam) : 'removed'}` : `${d ? displayName(d) : 'Missing device'}: ${d?.config.kind === 'music' ? 'Now playing' : kindLabel(p.kind)}`}
       >
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
         <div
@@ -510,6 +516,9 @@
             <span class="pname">Deck Crew notes{p.include ? ` · ${p.include.length} of ${cueDevs.length} devices` : ''}</span>
           {:else if scriptPanel}
             <span class="pname">{app.script?.title || 'Script'}</span>
+          {:else if talkPanel}
+            <span class="dot {app.intercom?.running ? 'live' : 'off'}"></span>
+            <span class="pname">Talk</span>
           {:else if listenPanel}
             {#if src}
               <span class="dot {src.status.state === 'live' ? 'live' : src.status.state === 'waiting' ? 'waiting' : 'connecting'}" title={src.status.detail || src.status.state}></span>
@@ -606,6 +615,8 @@
             {/if}
           {:else if camPanel}
             {#if p.cameraId}<CameraView cameraId={p.cameraId} />{/if}
+          {:else if talkPanel}
+            <StageTalk {kiosk} />
           {:else if listenPanel}
             {#if p.audioId}<ListenView audioId={p.audioId} big autostart={kiosk} />{/if}
           {:else if d}

@@ -14,6 +14,7 @@
   import ConnectPanel from '$lib/ConnectPanel.svelte';
   import Splitter from '$lib/Splitter.svelte';
   import UpdateBanner from '$lib/UpdateBanner.svelte';
+  import CallLight from '$lib/CallLight.svelte';
   import Kiosk from '$lib/Kiosk.svelte';
   import ScriptView from '$lib/ScriptView.svelte';
   import ScriptReview from '$lib/ScriptReview.svelte';
@@ -199,6 +200,9 @@
 {/if}
 {#if app.editing}
   {#key app.editing}<NoteEditor note={app.editing} />{/key}
+{/if}
+{#if !kiosk}
+  <CallLight />
 {/if}
 {#if app.error}
   <button class="toast" onclick={() => (app.error = '')}>{app.error}</button>

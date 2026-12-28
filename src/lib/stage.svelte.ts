@@ -7,9 +7,9 @@ import type { Device } from './types';
 import { look, parseLook, type Look } from './stageLook.svelte';
 
 /** 'notes' (one device's notes) is no longer offered; saved ones become 'crewnotes'. */
-export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes' | 'camera' | 'script' | 'listen';
+export type PanelKind = 'crew' | 'cues' | 'crewnotes' | 'notes' | 'camera' | 'script' | 'listen' | 'talk';
 
-export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDevices?: boolean; camera?: boolean; script?: boolean; audio?: boolean }[] = [
+export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDevices?: boolean; camera?: boolean; script?: boolean; audio?: boolean; talk?: boolean }[] = [
   { kind: 'crew', label: 'Now & next', hint: 'What is running with time left, the cue on standby and the cues after it' },
   { kind: 'cues', label: 'Cue list', hint: 'The cue list, following the cue on standby' },
   {
@@ -21,6 +21,7 @@ export const PANEL_KINDS: { kind: PanelKind; label: string; hint: string; allDev
   { kind: 'camera', label: 'Camera', hint: 'Live video from a camera', camera: true },
   { kind: 'script', label: 'Script', hint: 'The script, following the show', script: true },
   { kind: 'listen', label: 'Listen', hint: 'Sound from an audio source, such as the booth feed', audio: true },
+  { kind: 'talk', label: 'Talk', hint: 'Who is on each talk channel, lit while they talk, with a button to hold to talk', talk: true },
 ];
 
 /** Panel kinds that aren't tied to one device. */
@@ -31,6 +32,8 @@ export const isCamera = (k: PanelKind) => k === 'camera';
 export const isScript = (k: PanelKind) => k === 'script';
 /** Listen panels play an audio source. */
 export const isListen = (k: PanelKind) => k === 'listen';
+/** Talk panels show the intercom. */
+export const isTalk = (k: PanelKind) => k === 'talk';
 
 export interface Panel {
   id: string;

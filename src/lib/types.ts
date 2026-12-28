@@ -325,6 +325,8 @@ export interface AppStatus {
   updates?: 'sparkle' | 'windows' | null;
   /** This app can join talk (Mac and Windows for now). */
   talk?: boolean;
+  /** A talk key that works with another app in front (computers). */
+  globalKeys?: boolean;
 }
 
 /** Talk's server, as the server sees it (every app gets this). */
@@ -364,6 +366,10 @@ export interface TalkState {
   serverMuted?: boolean;
   /** Sending now (the button is held and not muted). */
   transmitting?: boolean;
+  /** The all-call button is held: talking to every channel. */
+  allCall?: boolean;
+  /** Channels heard as well as the one joined. */
+  listening?: number[];
 }
 
 export interface TalkMessage {
