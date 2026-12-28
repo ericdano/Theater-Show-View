@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "cueview"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "android_logger",
  "cueview-core",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "cueview-core"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -6561,7 +6561,7 @@ dependencies = [
 
 [[package]]
 name = "theatershowview-server"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "clap",
  "cueview-core",

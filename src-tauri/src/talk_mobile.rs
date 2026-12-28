@@ -7,6 +7,9 @@
 //!   Talk, Mute and Deafen buttons, on the lock screen and in the Dynamic
 //!   Island (iOS 17+, a Live Activity) or in the notification (Android).
 //!   The buttons come back through [`lock_action`].
+//! * A call light buzzes the phone (even set to silent) and lights the
+//!   screen, locked or not: an alert on the lock-screen panel (iOS), a
+//!   notification (Android).
 //!
 //! The iOS side is `TalkBridge.swift` and the Android side `Talk.kt`, in the
 //! app projects; both come from TheaterTalk.
@@ -68,6 +71,11 @@ impl Emit for LockScreen {
     fn emit(&self, event: &str, payload: Value) {
         match event {
             "talk" => self.talk(&payload),
+            "talk-call" => {
+                let sender = payload["sender"].as_str().unwrap_or_default();
+                log::info!("talk: call light from {sender}");
+                platform::page(sender);
+            }
             "talk-chat" => {
                 let msg = (payload["sender"].as_str().unwrap_or_default().to_string(), payload["text"].as_str().unwrap_or_default().to_string());
                 self.shown.lock().unwrap().message = Some(msg);
@@ -148,6 +156,12 @@ mod platform {
         fn tsv_talk_prepare() -> bool;
         fn tsv_talk_finish();
         fn tsv_talk_activity(json: *const c_char);
+        fn tsv_talk_page(sender: *const c_char);
+    }
+
+    pub fn page(sender: &str) {
+        let sender = CString::new(sender.replace('\0', "")).unwrap_or_default();
+        unsafe { tsv_talk_page(sender.as_ptr()) }
     }
 
     /// The lock screen's buttons (`TalkBridge.swift`).
@@ -222,6 +236,14 @@ mod platform {
 
     fn void(what: &str) {
         with_talk(what, |env, c, a| env.call_static_method(c, what, "(Landroid/content/Context;)V", &[JValue::Object(a)]).map(|_| ()));
+    }
+
+    pub fn page(sender: &str) {
+        with_talk("page", |env, c, a| {
+            let sender = env.new_string(sender)?;
+            env.call_static_method(c, "page", "(Landroid/content/Context;Ljava/lang/String;)V", &[JValue::Object(a), JValue::Object(&sender)])
+                .map(|_| ())
+        });
     }
 
     /// The notification's buttons (`Talk.kt`).

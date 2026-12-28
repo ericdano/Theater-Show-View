@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
+  import { onMount } from 'svelte';
   import { app, saveSettings, startDemo } from './store.svelte';
+
+  interface FoundServer { name: string; host: string; port: number; address: string; version: string }
 
   const settings = $derived(app.status!.settings);
   const remote = $derived(app.status!.remote);
@@ -10,6 +14,26 @@
   // svelte-ignore state_referenced_locally
   let name = $state(settings.deviceName);
   let busy = $state(false);
+  let found = $state<FoundServer[]>([]);
+  let looking = $state(false);
+  let passcodeBox: HTMLInputElement | undefined = $state();
+
+  /** Servers on this network: Bonjour, and the usual port on every nearby address. */
+  async function look() {
+    looking = true;
+    try {
+      found = await invoke<FoundServer[]>('find_servers');
+    } catch {
+      found = [];
+    }
+    looking = false;
+  }
+  onMount(look);
+
+  function pick(s: FoundServer) {
+    address = s.address;
+    passcodeBox?.focus();
+  }
 
   async function connect(e: Event) {
     e.preventDefault();
@@ -47,8 +71,22 @@
       </p>
     {/if}
 
+    <div class="found">
+      <div class="head">
+        <span>Servers on this network</span>
+        <button type="button" class="link" onclick={look} disabled={looking}>{looking ? 'Looking…' : 'Look again'}</button>
+      </div>
+      {#each found as s (s.address)}
+        <button type="button" class="server" class:on={address.trim() === s.address} onclick={() => pick(s)}>
+          <b>{s.name}</b><span class="dim">{s.address}{s.version ? ` · ${s.version}` : ''}</span>
+        </button>
+      {:else}
+        <p class="dim">{looking ? 'Looking for servers…' : 'None found. Type the address the server shows in Settings ▸ Share.'}</p>
+      {/each}
+    </div>
+
     <label>Server address <input bind:value={address} placeholder="e.g. 10.98.1.5" required autocapitalize="off" autocorrect="off" /></label>
-    <label>Passcode <input bind:value={passcode} placeholder="if the server has one" autocapitalize="off" autocorrect="off" /></label>
+    <label>Passcode <input bind:this={passcodeBox} bind:value={passcode} placeholder="if the server has one" autocapitalize="off" autocorrect="off" /></label>
     <label>Name for this device <input bind:value={name} placeholder="e.g. SL crew iPad" /></label>
     <button class="primary" type="submit" disabled={busy || !address.trim()}>Connect</button>
 
@@ -77,6 +115,12 @@
   .state.connecting, .state.live { background: #3a2a14; color: #f3d9a4; }
   .demo { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: #1e2f45; border: 1px solid #2f4a6a; font-size: 14px; }
   .demo button { flex: none; }
+  .found { display: grid; gap: 6px; }
+  .found .head { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
+  .found p { font-size: 14px; }
+  .server { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; text-align: left; padding: 10px 12px; }
+  .server.on { border-color: var(--accent); }
+  .server span { font-size: 13px; }
   hr { border: none; border-top: 1px solid #3a3a3e; width: 100%; margin: 6px 0; }
   .link { background: none; border: none; color: var(--dim); text-decoration: underline; padding: 0; text-align: left; }
   .link:hover { color: var(--text); background: none; }

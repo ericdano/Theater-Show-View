@@ -1022,10 +1022,18 @@ export const menuState = () => ({
 // ── Talk (the show's intercom) ────────────────────────────────────────────
 
 /** Join talk on the server this app uses (its own when it shares). */
+/** Who uses this app, for talk: others see "Eric (Booth)". Kept on this device. */
+export const talkPerson = $state({ name: localStorage.getItem('cueview.talkName') ?? '' });
+
+export function setTalkPerson(name: string) {
+  talkPerson.name = name;
+  localStorage.setItem('cueview.talkName', name.trim());
+}
+
 export async function joinTalk() {
   app.error = '';
   try {
-    await invoke('talk_connect', { port: app.intercom?.port ?? 0, fingerprint: app.intercom?.fingerprint ?? '' });
+    await invoke('talk_connect', { port: app.intercom?.port ?? 0, fingerprint: app.intercom?.fingerprint ?? '', person: talkPerson.name.trim() });
   } catch (e) {
     app.talk = { state: 'off', error: String(e) };
   }

@@ -38,8 +38,9 @@ mod client {
     }
 
     /// Where talk is for this app now. `port` and `fingerprint` are what
-    /// the page has from a remote server's state.
-    pub async fn target(state: &AppState, port: u16, fingerprint: String) -> Result<Target, String> {
+    /// the page has from a remote server's state; `person` is who is using
+    /// this app, which comes before the device's name: "Eric (Booth)".
+    pub async fn target(state: &AppState, port: u16, fingerprint: String, person: &str) -> Result<Target, String> {
         let settings = state.settings.lock().await.clone();
         let backend = state.backend.lock().await;
         match &*backend {
@@ -55,7 +56,7 @@ mod client {
                     port: t["port"].as_u64().unwrap_or(0) as u16,
                     fingerprint: t["fingerprint"].as_str().unwrap_or_default().into(),
                     password: if s.edit_passcode.is_empty() { s.view_passcode.clone() } else { s.edit_passcode.clone() },
-                    name: first_nonempty(&[&settings.device_name, &s.name, "Theater Show View"]),
+                    name: talk_name(person, &[&settings.device_name, &s.name, &computer_name(), "Theater Show View"]),
                 })
             }
             Backend::Remote(_) => {
@@ -67,7 +68,7 @@ mod client {
                     port,
                     fingerprint,
                     password: settings.server_passcode.clone(),
-                    name: first_nonempty(&[&settings.device_name, "Theater Show View app"]),
+                    name: talk_name(person, &[&settings.device_name, &computer_name(), "Theater Show View app"]),
                 })
             }
             Backend::Local { share: None, .. } => {
@@ -118,6 +119,43 @@ mod client {
         names.iter().map(|n| n.trim()).find(|n| !n.is_empty()).unwrap_or("Theater Show View").to_string()
     }
 
+    /// The name others see in talk: the person and the device, "Eric (Booth)";
+    /// just the device's name when no person is given. On a phone or tablet
+    /// with no device name set, just the person: the app name says nothing.
+    fn talk_name(person: &str, device: &[&str]) -> String {
+        let person: String = person.split_whitespace().collect::<Vec<_>>().join(" ");
+        let device = first_nonempty(device);
+        if person.is_empty() {
+            device
+        } else if device.starts_with("Theater Show View") || device.eq_ignore_ascii_case(&person) {
+            person
+        } else {
+            format!("{person} ({device})")
+        }
+    }
+
+    /// The computer's own name, as the system shows it ("Booth", "Eric's Mac mini").
+    fn computer_name() -> String {
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("/usr/sbin/scutil")
+                .args(["--get", "ComputerName"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default()
+        }
+        #[cfg(windows)]
+        {
+            std::env::var("COMPUTERNAME").unwrap_or_default()
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            String::new()
+        }
+    }
+
     /// `host`, `host:port`, `[v6]:port` → the host.
     fn host_of(address: &str) -> String {
         let a = address.trim();
@@ -138,6 +176,16 @@ mod client {
         assert_eq!(host_of("[fe80::1]:47100"), "fe80::1");
         assert_eq!(host_of("fe80::1"), "fe80::1");
     }
+
+    #[cfg(test)]
+    #[test]
+    fn talk_names() {
+        assert_eq!(talk_name("Eric", &["", "Booth"]), "Eric (Booth)");
+        assert_eq!(talk_name("  Eric   D ", &["Mac mini"]), "Eric D (Mac mini)");
+        assert_eq!(talk_name("", &["", "Booth"]), "Booth");
+        assert_eq!(talk_name("Eric", &["", "Theater Show View app"]), "Eric");
+        assert_eq!(talk_name("Booth", &["booth"]), "Booth");
+    }
 }
 
 #[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
@@ -150,17 +198,22 @@ pub fn new(_: &tauri::AppHandle) -> Client {}
 
 /// Join talk. `port` and `fingerprint` come from a remote server's state.
 #[tauri::command]
-pub async fn talk_connect(state: tauri::State<'_, AppState>, port: u16, fingerprint: String) -> Result<(), String> {
+pub async fn talk_connect(
+    state: tauri::State<'_, AppState>,
+    port: u16,
+    fingerprint: String,
+    person: Option<String>,
+) -> Result<(), String> {
     #[cfg(any(target_os = "macos", windows, target_os = "ios", target_os = "android"))]
     {
-        let target = client::target(&state, port, fingerprint).await?;
+        let target = client::target(&state, port, fingerprint, person.as_deref().unwrap_or_default()).await?;
         #[cfg(any(target_os = "ios", target_os = "android"))]
         mobile::prepare().await?;
         state.talk.connect(target).await
     }
     #[cfg(not(any(target_os = "macos", windows, target_os = "ios", target_os = "android")))]
     {
-        let _ = (state, port, fingerprint);
+        let _ = (state, port, fingerprint, person);
         Err("Talk isn't in this version.".into())
     }
 }

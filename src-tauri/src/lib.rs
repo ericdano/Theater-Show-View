@@ -338,6 +338,12 @@ async fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) ->
     Ok(state.status().await)
 }
 
+/// Theater Show View servers on the local network, for the Connect panel.
+#[tauri::command]
+async fn find_servers() -> Vec<cueview_core::finder::FoundServer> {
+    cueview_core::finder::find(std::time::Duration::from_secs(3)).await
+}
+
 /// Look for a newer version now. macOS: opens Sparkle's window (returns null).
 /// Windows: `{ version, notes }` of a newer version, or null when up to date.
 #[tauri::command]
@@ -648,6 +654,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             call,
+            find_servers,
             get_status,
             save_settings,
             export_notes,

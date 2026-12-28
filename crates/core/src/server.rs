@@ -118,6 +118,8 @@ impl Emit for Relay {
 struct Shared {
     core: Arc<Core>,
     cfg: ServerConfig,
+    /// For apps looking for servers: the same on all of this server's addresses.
+    id: String,
     events: broadcast::Sender<Utf8Bytes>,
     clients: AtomicUsize,
     stop: tokio::sync::watch::Sender<bool>,
@@ -139,6 +141,8 @@ pub struct ServerHandle {
     pub addr: SocketAddr,
     shared: Arc<Shared>,
     task: tokio::task::JoinHandle<()>,
+    /// The Bonjour announcement apps find the server by (goodbye when dropped).
+    _announcer: Option<crate::finder::Announcer>,
 }
 
 impl ServerHandle {
@@ -208,6 +212,7 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
     let shared = Arc::new(Shared {
         core,
         cfg,
+        id: crate::finder::new_id(),
         events,
         clients: AtomicUsize::new(0),
         stop,
@@ -217,6 +222,7 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
     });
     let app = Router::new()
         .route("/ws", get(upgrade))
+        .route("/server-info", get(server_info))
         .fallback(get(page))
         .with_state(shared.clone());
     log::info!("Theater Show View server listening on {addr}");
@@ -225,7 +231,16 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
             log::error!("server stopped: {e}");
         }
     });
-    Ok(ServerHandle { addr, shared, task })
+    let announcer = crate::finder::Announcer::start(&shared.cfg.name, &shared.id, addr.port())
+        .map_err(|e| log::warn!("server: can't announce on the local network: {e}"))
+        .ok();
+    Ok(ServerHandle { addr, shared, task, _announcer: announcer })
+}
+
+/// Who this is, for apps looking for servers (no passcode needed: just the name).
+async fn server_info(State(shared): State<Arc<Shared>>) -> Response {
+    let body = crate::finder::info(&shared.cfg.name, &shared.id, shared.cfg.talk_port.is_some());
+    ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-cache")], body.to_string()).into_response()
 }
 
 async fn upgrade(

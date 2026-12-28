@@ -10,7 +10,7 @@
 <script lang="ts">
   import {
     accelName, allCall, app, callLight, openPanel, joinTalk, talkListen, keyName, pushToTalk, talkGlobalKey, talkAction, talkAddChannel, talkKey, talkKickUser, talkMuteUser, talkRemoveChannel,
-    talkRenameChannel, confirmAction,
+    talkRenameChannel, confirmAction, talkPerson, setTalkPerson,
   } from './store.svelte';
   import type { IntercomUser } from './types';
 
@@ -213,6 +213,7 @@
             <button disabled={!message.trim()}>Send</button>
           </form>
         {:else}
+          <label class="person">Your name <input value={talkPerson.name} oninput={(e) => setTalkPerson(e.currentTarget.value)} placeholder="e.g. Eric" autocomplete="name" /></label>
           <button class="join" onclick={joinTalk} disabled={t.state === 'connecting'}>{t.state === 'connecting' ? 'Joining…' : 'Join talk'}</button>
           {#if t.error}<p class="hint err">{t.error}</p>{/if}
         {/if}
@@ -258,6 +259,8 @@
   .ear:hover, .ear.hearing { opacity: 1; }
   .ptt .key { font-size: 11px; font-weight: 400; opacity: 0.7; }
   .join { width: calc(100% - 16px); margin: 6px 8px; }
+  .person { display: flex; align-items: center; gap: 6px; margin: 6px 8px 0; font-size: 12px; color: var(--dim); }
+  .person input { flex: 1; min-width: 0; }
   .row { display: flex; gap: 4px; padding: 0 8px; }
   .row button { flex: 1; }
   .row button.on { background: rgba(255, 107, 90, 0.25); }

@@ -25,6 +25,7 @@ pub mod demo;
 pub mod device;
 pub mod discovery;
 pub mod eos;
+pub mod finder;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod intercom;
 #[cfg(any(target_os = "ios", target_os = "android"))]

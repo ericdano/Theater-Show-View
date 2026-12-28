@@ -77,7 +77,7 @@ Two ways to run a server:
 
    `theatershowview-server --help` lists every option. `--show` runs a [show file](#show-files). Add devices from any app connected with the edit passcode.
 
-**Apps start in server mode by default.** On first launch the app asks for the server's address and passcode. Using a device on its own, talking to QLab and the consoles directly, is a deliberate switch: on that first screen, or later in Settings. This means a crew device left at its defaults never contacts a show device itself. A saved choice is kept.
+**Apps start in server mode by default.** On first launch the app asks for the server's address and passcode, and lists the servers it finds on the network (from 3.0.1: servers announce themselves with Bonjour, and the app also tries the usual port on nearby addresses), so usually you just tap one. Using a device on its own, talking to QLab and the consoles directly, is a deliberate switch: on that first screen, or later in Settings. This means a crew device left at its defaults never contacts a show device itself. A saved choice is kept.
 
 Traffic is not encrypted, so use it on show networks you control.
 
@@ -253,10 +253,10 @@ The show's intercom, built into the Theater Show View server: push-to-talk chann
 - **It runs while the server shares** (the desktop app's Settings ▸ Share, or the headless server), on TCP and UDP port **64738**, Mumble's. Turn it off or change the port in Settings ▸ Share, or with `--no-talk` and `--talk-port` on the headless server.
 - **Anyone with the view passcode can talk.** The edit passcode works too. Managing talk needs the edit passcode: under **Talk** in the device list, add, rename and remove channels, and mute or remove people.
 - **Channels**: a new show starts with Stage Manager, Lighting, Sound, Deck and Fly, under one top channel named after the server. Every app's device list shows the channels, who is in each, and who is talking. **The show file keeps the channels**, so opening a show brings its own; a show from before talk keeps the ones you have.
-- **In every app**: **Join talk**, then hold **Hold to talk**. Click a channel to move to it. Mute stops sending, Deafen stops hearing, and the channel has text messages. The device asks for microphone access the first time; without a microphone you can still listen.
+- **In every app**: type **Your name** (others then see "Eric (Booth)": your name and the device's), **Join talk**, then hold **Hold to talk**. Click a channel to move to it. Mute stops sending, Deafen stops hearing, and the channel has text messages. The device asks for microphone access the first time; without a microphone you can still listen.
 - **Listen to more than one channel**: the 👂 beside a channel hears it as well as your own (the sound operator listening to Stage Manager while in Sound, say).
 - **All call**: with the edit passcode, **Hold for all call** talks to every channel at once.
-- **Call light**: the 💡 beside someone on talk flashes their screen until they click it (and bounces the app's icon on a Mac). TheaterTalk shows it as a message; a "💡 Call light" message from TheaterTalk flashes Theater Show View.
+- **Call light**: the 💡 beside someone on talk (in the device list, or in the Talk panel) flashes their screen until they click it (and bounces the app's icon on a Mac). Phones also buzz, even on silent, and light up when locked: an alert on the lock-screen talk panel (iPhone) or a notification (Android). TheaterTalk shows it as a message; a "💡 Call light" message from TheaterTalk flashes Theater Show View.
 - **Talk keys on the Mac and Windows**: hold the talk key while the app is in front (` to start with), or set a **talk key anywhere** in Settings ▸ On this device, which works while QLab, Eos or any other app is in front. The app keeps that key, so choose one you don't type, such as F13 or ⌥` (Alt+` on Windows). A foot pedal that types a key works too. Letting go of the window always stops talking.
 - **On iPhone and iPad**: talk keeps going with the screen locked. The lock screen and the Dynamic Island (iOS 17 and later) show the channel and who is talking, with Talk, Mute and Deafen buttons.
 - **On Android** (9 and later): talk keeps going with the screen off, with Talk, Mute and Deafen in its notification.

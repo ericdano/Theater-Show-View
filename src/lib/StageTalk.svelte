@@ -1,10 +1,11 @@
 <!--
   Talk on a Stage view board: who is on each channel, lit while they talk,
-  and (in the app on a computer) a big button to hold to talk. TV screens
+  and (in the app) a big button to hold to talk, and a call light for each
+  person, to flash their screen. TV screens
   show who is talking; to hear a channel there, add a Listen panel for it.
 -->
 <script lang="ts">
-  import { app, joinTalk, pushToTalk } from './store.svelte';
+  import { app, callLight, joinTalk, pushToTalk, setTalkPerson, talkPerson } from './store.svelte';
 
   let { kiosk = false }: { kiosk?: boolean } = $props();
 
@@ -28,7 +29,14 @@
           <span class="cname">{c.name}</span>
           <span class="who">
             {#each ps as u (u.session)}
-              <span class="person" class:talking={u.talking} class:quiet={u.muted || u.deafened || u.serverMuted}>{u.name}</span>
+              <span class="person" class:talking={u.talking} class:quiet={u.muted || u.deafened || u.serverMuted}
+                >{u.name}{#if canTalk && on && u.session !== t.ownSession}<button
+                    class="call"
+                    title="Call light: flash {u.name}'s screen"
+                    aria-label="Call light for {u.name}"
+                    onclick={() => callLight({ session: u.session })}>💡</button
+                  >{/if}</span
+              >
             {:else}
               <span class="dim">—</span>
             {/each}
@@ -53,6 +61,7 @@
           {#if here}<span class="sub">{here}</span>{/if}
         </button>
       {:else}
+        <label class="me">Your name <input value={talkPerson.name} oninput={(e) => setTalkPerson(e.currentTarget.value)} placeholder="e.g. Eric" autocomplete="name" /></label>
         <button class="ptt" onclick={joinTalk} disabled={t.state === 'connecting'}>{t.state === 'connecting' ? 'Joining…' : 'Join talk'}</button>
         {#if t.error}<p class="err">{t.error}</p>{/if}
       {/if}
@@ -70,6 +79,10 @@
   .who { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
   .person.talking { color: #5cc46a; font-weight: 700; text-shadow: 0 0 8px rgba(92, 196, 106, 0.6); }
   .person.quiet { opacity: 0.55; }
+  .person { display: inline-flex; align-items: baseline; gap: 2px; }
+  .call { padding: 0 4px; margin: 0; background: none; border: none; font-size: 0.9em; line-height: 1; cursor: pointer; text-shadow: none; }
+  .me { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+  .me input { flex: 1; min-width: 0; }
   .ptt { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 8px; font-size: 1.3em; font-weight: 700; border-radius: 12px; user-select: none; touch-action: none; -webkit-user-select: none; }
   .ptt.tx { background: #b3261e; border-color: #ff6b5a; color: #fff; }
   .ptt .sub { font-size: 0.6em; font-weight: 400; opacity: 0.75; }
