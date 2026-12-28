@@ -4,7 +4,7 @@
   Crew put cameras on their Stage view with Arrange › Add panel.
 -->
 <script lang="ts">
-  import { addCamera, app, cameraName, confirmRemoveCamera, listUsbCameras, setCameraAudio, updateCamera } from './store.svelte';
+  import { addCamera, app, cameraName, openPanel, confirmRemoveCamera, listUsbCameras, setCameraAudio, updateCamera } from './store.svelte';
   import type { Camera, UsbCameras } from './types';
   import CameraView from './CameraView.svelte';
 
@@ -123,11 +123,16 @@
       <li class="cam-row">
         <div class="cam">
           <span class="dot {dotClass(c)}"></span>
-          <span class="text">
+          <button
+            class="text"
+            class:on={app.panel?.kind === 'camera' && app.panel.id === c.id && !app.scriptOpen}
+            title="Show {cameraName(c)} in the middle"
+            onclick={() => openPanel({ kind: 'camera', id: c.id })}
+          >
             <span class="name">{cameraName(c)}</span>
             <span class="sub">{c.usb ? `USB · ${c.usb.deviceName}` : c.url.replace(/^rtsp:\/\//, '')} · {statusText(c)}</span>
             {#if c.status.state !== 'live' && c.status.detail}<span class="sub err">{c.status.detail}</span>{/if}
-          </span>
+          </button>
           <span class="actions">
             <button class="icon" class:on={previewing === c.id} title={previewing === c.id ? 'Hide the preview' : 'Preview'} aria-label="Preview {cameraName(c)}" onclick={() => (previewing = previewing === c.id ? null : c.id)}>▶</button>
             {#if manage}
@@ -200,7 +205,9 @@
   .row { display: flex; justify-content: flex-end; gap: 6px; }
   .small { font-size: 12px; margin: 0; }
   .cam { display: flex; gap: 10px; align-items: baseline; padding: 8px; }
-  .text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .text { display: flex; flex-direction: column; min-width: 0; flex: 1; background: none; border: none; padding: 2px 4px; margin: -2px -4px; text-align: left; color: inherit; font: inherit; border-radius: 4px; cursor: pointer; }
+  .text:hover { background: rgba(255, 255, 255, 0.06); }
+  .text.on { background: rgba(74, 158, 255, 0.18); }
   .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .err { color: var(--bad); white-space: normal; }

@@ -44,6 +44,8 @@ export const app = $state({
   scriptLive: { current: null, firedAt: 0, standby: {} } as ScriptLive,
   /** The script is shown in the main area instead of a device. */
   scriptOpen: false,
+  /** A camera or talk shown in the middle of the window, in place of a device. */
+  panel: null as { kind: 'camera'; id: string } | { kind: 'talk' } | null,
   /** The import review (or corrections) screen, when open. */
   scriptReview: null as { script: Script; mode: 'import' | 'edit' } | null,
   /** The open show; null when not connected, or from a server older than show files. */
@@ -256,7 +258,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
 export function select(id: string) {
   app.selectedId = id;
   app.scriptOpen = false;
+  app.panel = null;
   localStorage.setItem('selected', id);
+}
+
+/** Show a camera, or talk, in the middle of the window. */
+export function openPanel(p: { kind: 'camera'; id: string } | { kind: 'talk' }) {
+  app.panel = p;
+  app.scriptOpen = false;
 }
 
 export async function addDevice(kind: DeviceKind, host: string, port?: number, name?: string, group?: string) {

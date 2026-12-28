@@ -594,6 +594,10 @@ fn sharing_with_apps(app: &tauri::AppHandle) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Android has no terminal: its log is logcat (tag TheaterShowView).
+    #[cfg(target_os = "android")]
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("TheaterShowView"));
+    #[cfg(not(target_os = "android"))]
     let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
 
     let builder = tauri::Builder::default();

@@ -98,6 +98,16 @@ fn check_format(stream: &AudioStream) -> Result<(AudioFormat, usize, u32)> {
     Ok((format, channels, stream.sample_rate() as u32))
 }
 
+/// The speaker or headset to play talk on (an `AudioDeviceInfo` id), chosen
+/// by the app; 0 leaves it to Android. Voice-call audio otherwise goes to the
+/// earpiece unless the system's call mode takes effect, and some tablets
+/// report an earpiece they don't have.
+static OUTPUT_DEVICE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+pub fn set_output_device(id: i32) {
+    OUTPUT_DEVICE.store(id, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn open_output(mixer: Arc<Mutex<Mixer>>) -> Result<AudioStream> {
     // The format the device grants is only known once the stream is open, but
     // the callback is set before that: it reads the format from the stream.
@@ -106,6 +116,7 @@ fn open_output(mixer: Arc<Mutex<Mixer>>) -> Result<AudioStream> {
     let mut block = vec![0.0f32; FRAME_SAMPLES];
     let mut resampled = Vec::new();
     let stream = builder(AudioDirection::Output)?
+        .device_id(OUTPUT_DEVICE.load(std::sync::atomic::Ordering::Relaxed))
         .usage(AudioUsage::VoiceCommunication)
         .content_type(AudioContentType::Speech)
         .data_callback(Box::new(move |stream, data, frames| {

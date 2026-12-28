@@ -23,7 +23,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 log.workspace = true
-env_logger.workspace = true
 if-addrs = "0.15"
 
 # Script import runs on computers only; phones and tablets just show scripts.
@@ -39,10 +38,15 @@ tauri-plugin-global-shortcut = "2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSDictionary", "NSError", "NSObject", "NSPathUtilities", "NSString"] }
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+env_logger.workspace = true
+
 # Talk on Android: the notification and its buttons (src/talk_mobile.rs, Talk.kt).
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 ndk-context = "0.1"
+# The app's log, in logcat.
+android_logger = "0.15"
 
 [target.'cfg(windows)'.dependencies]
 # Auto-update from GitHub releases (see src/updater.rs).

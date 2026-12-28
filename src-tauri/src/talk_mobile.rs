@@ -189,14 +189,15 @@ mod platform {
     /// How long to wait for the user to answer the microphone question.
     const ASK_FOR: Duration = Duration::from_secs(60);
 
-    /// Runs `f` with `com.cueview2.app.Talk` (`Talk.kt`) and the activity.
-    /// The app's classes are found through the activity's class loader: a
-    /// native thread's own loader doesn't know them.
+    /// Runs `f` with `com.cueview2.app.Talk` (`Talk.kt`) and the app's
+    /// context (Tauri gives native code the application, not the activity).
+    /// The app's classes are found through its class loader: a native
+    /// thread's own loader doesn't know them.
     fn with_talk<T>(what: &str, f: impl FnOnce(&mut JNIEnv, &JClass, &JObject) -> jni::errors::Result<T>) -> Option<T> {
         let ctx = ndk_context::android_context();
         let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
         let mut env = vm.attach_current_thread().ok()?;
-        // The activity is the app's, not this frame's: never deleted here.
+        // The context is the app's, not this frame's: never deleted here.
         let activity = std::mem::ManuallyDrop::new(unsafe { JObject::from_raw(ctx.context().cast()) });
         let result = (|| {
             let loader = env.call_method(&*activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
@@ -216,11 +217,11 @@ mod platform {
     }
 
     fn flag(what: &str) -> bool {
-        with_talk(what, |env, c, a| env.call_static_method(c, what, "(Landroid/app/Activity;)Z", &[JValue::Object(a)])?.z()).unwrap_or(false)
+        with_talk(what, |env, c, a| env.call_static_method(c, what, "(Landroid/content/Context;)Z", &[JValue::Object(a)])?.z()).unwrap_or(false)
     }
 
     fn void(what: &str) {
-        with_talk(what, |env, c, a| env.call_static_method(c, what, "(Landroid/app/Activity;)V", &[JValue::Object(a)]).map(|_| ()));
+        with_talk(what, |env, c, a| env.call_static_method(c, what, "(Landroid/content/Context;)V", &[JValue::Object(a)]).map(|_| ()));
     }
 
     /// The notification's buttons (`Talk.kt`).
@@ -246,6 +247,11 @@ mod platform {
             }
         };
         void("start");
+        // Talk plays on the loudspeaker or a headset, never the earpiece.
+        let device = with_talk("outputDevice", |env, c, a| {
+            env.call_static_method(c, "outputDevice", "(Landroid/content/Context;)I", &[JValue::Object(a)])?.i()
+        });
+        cueview_core::talkclient::set_output_device(device.unwrap_or(0));
         granted
     }
 
@@ -277,7 +283,7 @@ mod platform {
             env.call_static_method(
                 c,
                 "update",
-                "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;ZZZ)V",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;ZZZ)V",
                 &[JValue::Object(a), JValue::Object(&t), JValue::Object(&x), b("talkLatched"), b("muted"), b("deafened")],
             )
             .map(|_| ())

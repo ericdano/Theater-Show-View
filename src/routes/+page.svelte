@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, applyZoom, followKeys, isFollower, menuState, pushToTalk, runCommand, start, stepScript, talkKey, zoom } from '$lib/store.svelte';
+  import { app, applyZoom, cameraName, followKeys, isFollower, menuState, pushToTalk, runCommand, start, stepScript, talkKey, zoom } from '$lib/store.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import Sidebar from '$lib/Sidebar.svelte';
@@ -15,6 +15,8 @@
   import Splitter from '$lib/Splitter.svelte';
   import UpdateBanner from '$lib/UpdateBanner.svelte';
   import CallLight from '$lib/CallLight.svelte';
+  import CameraView from '$lib/CameraView.svelte';
+  import StageTalk from '$lib/StageTalk.svelte';
   import Kiosk from '$lib/Kiosk.svelte';
   import ScriptView from '$lib/ScriptView.svelte';
   import ScriptReview from '$lib/ScriptReview.svelte';
@@ -105,12 +107,13 @@
     void invoke('menu_state', { state: menuState() }).catch(() => {});
   });
 
-  const device = $derived(app.selectedId ? app.devices[app.selectedId] : undefined);
+  const device = $derived(app.selectedId && !app.panel ? app.devices[app.selectedId] : undefined);
+  const panelCamera = $derived(app.panel?.kind === 'camera' ? app.cameras.find((c) => c.id === (app.panel as { id: string }).id) : undefined);
 
   // Phone: picking a device from the open list closes it.
   let lastSelected: string | null = null;
   $effect(() => {
-    const id = app.scriptOpen ? '\u0000script' : app.selectedId;
+    const id = app.scriptOpen ? '\u0000script' : app.panel ? `\u0000${app.panel.kind}${'id' in app.panel ? app.panel.id : ''}` : app.selectedId;
     if (narrow && id !== lastSelected && lastSelected !== null) layout.sidebarCollapsed = true;
     lastSelected = id;
   });
@@ -168,6 +171,17 @@
         <ConnectPanel />
       {:else if app.scriptOpen}
         <ScriptView />
+      {:else if app.panel?.kind === 'talk'}
+        <div class="bigpanel"><h2>Talk</h2><div class="bigbody"><StageTalk /></div></div>
+      {:else if app.panel?.kind === 'camera'}
+        <div class="bigpanel">
+          {#if panelCamera}
+            <h2>{cameraName(panelCamera)}</h2>
+            <div class="bigbody cam"><CameraView cameraId={panelCamera.id} /></div>
+          {:else}
+            <div class="empty"><h2>Camera no longer available</h2></div>
+          {/if}
+        </div>
       {:else if device}
         <DeviceView {device} />
       {:else}
@@ -225,6 +239,10 @@
   .notes-pane { flex-grow: 0; flex-shrink: 0; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
   .center { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   .empty { margin: auto; text-align: center; }
+  .bigpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px; gap: 10px; }
+  .bigpanel h2 { margin: 0; font-size: 18px; }
+  .bigbody { flex: 1; min-height: 0; font-size: 1.25em; }
+  .bigbody.cam { display: flex; align-items: center; justify-content: center; background: #000; border-radius: 8px; overflow: hidden; }
   .fatal { padding: 40px; color: var(--bad); }
   .toast {
     position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);

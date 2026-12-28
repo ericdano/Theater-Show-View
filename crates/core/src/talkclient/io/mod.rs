@@ -15,6 +15,8 @@ mod ios;
 
 #[cfg(target_os = "android")]
 use android::open_streams;
+#[cfg(target_os = "android")]
+pub use android::set_output_device;
 #[cfg(any(target_os = "macos", windows))]
 use cpal::open_streams;
 #[cfg(target_os = "ios")]

@@ -9,7 +9,11 @@
   import { onDestroy, untrack } from 'svelte';
   import { app, cameraName, stopWatching, watchCamera } from './store.svelte';
 
-  let { cameraId }: { cameraId: string } = $props();
+  let { cameraId: idProp }: { cameraId: string } = $props();
+  // A derived string only changes when the id does. A parent may pass the id
+  // from an object that is replaced on every status update; reading the prop
+  // directly would restart the video each time.
+  const cameraId = $derived(idProp);
 
   const camera = $derived(app.cameras.find((c) => c.id === cameraId));
   // Status updates replace the camera object; only its coming and going restarts the video.

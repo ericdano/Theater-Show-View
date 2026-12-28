@@ -7,6 +7,8 @@
 //! changes) and `talk-chat` (a text message).
 
 mod io;
+#[cfg(target_os = "android")]
+pub use io::set_output_device;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
   import {
-    accelName, allCall, app, callLight, joinTalk, talkListen, keyName, pushToTalk, talkGlobalKey, talkAction, talkAddChannel, talkKey, talkKickUser, talkMuteUser, talkRemoveChannel,
+    accelName, allCall, app, callLight, openPanel, joinTalk, talkListen, keyName, pushToTalk, talkGlobalKey, talkAction, talkAddChannel, talkKey, talkKickUser, talkMuteUser, talkRemoveChannel,
     talkRenameChannel, confirmAction,
   } from './store.svelte';
   import type { IntercomUser } from './types';
@@ -77,6 +77,16 @@
 {#if ic || app.status?.talk}
   <h4>
     <button class="fold" onclick={toggle} aria-expanded={!shut}>{shut ? '▸' : '▾'} Talk</button>
+    {#if ic?.running}
+      <button
+        class="big"
+        class:on={app.panel?.kind === 'talk' && !app.scriptOpen}
+        title="Show talk in the middle"
+        aria-label="Show talk in the middle"
+        onclick={() => openPanel({ kind: 'talk' })}>⤢</button
+      >
+    {/if}
+    <span class="grow"></span>
     {#if on}
       <span class="live" class:tx={t.transmitting}>{t.transmitting ? 'talking' : t.state === 'reconnecting' ? 'reconnecting…' : 'on'}</span>
     {/if}
@@ -215,6 +225,9 @@
 
 <style>
   h4 { display: flex; justify-content: space-between; align-items: center; margin: 18px 12px 4px; color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .big { background: none; border: none; padding: 0 6px; color: inherit; font-size: 14px; cursor: pointer; }
+  .big:hover, .big.on { color: var(--accent); }
+  .grow { flex: 1; }
   .fold { background: none; border: none; padding: 0; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
   .live { text-transform: none; letter-spacing: 0; color: #5cc46a; }
   .live.tx { color: #ff6b5a; font-weight: 600; }
