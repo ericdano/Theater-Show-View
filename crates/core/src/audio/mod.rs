@@ -32,6 +32,8 @@ use crate::Emit;
 mod capture;
 #[cfg(any(target_os = "macos", windows))]
 mod talk;
+#[cfg(any(target_os = "macos", windows))]
+mod talklisten;
 #[cfg(target_os = "macos")]
 mod apptap_mac;
 #[cfg(windows)]
@@ -205,6 +207,9 @@ struct Shared {
     sink: Mutex<Option<Sink>>,
     /// Talk senders get packets here.
     talk_tx: Mutex<BTreeMap<String, tokio::sync::broadcast::Sender<Arc<Packet>>>>,
+    /// The built-in talk server, for sources that are a talk channel.
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+    intercom: Mutex<std::sync::Weak<crate::intercom::Intercom>>,
 }
 
 /// The audio sources of a [`Core`](crate::Core).
@@ -220,7 +225,25 @@ impl AudioSources {
             sources: Mutex::new(saved.into_iter().map(Source::new).collect()),
             sink: Mutex::new(None),
             talk_tx: Mutex::default(),
+            intercom: Mutex::default(),
         }))
+    }
+
+    /// Where sources that are a talk channel listen.
+    pub fn set_intercom(&self, intercom: &Arc<crate::intercom::Intercom>) {
+        *self.0.intercom.lock().unwrap() = Arc::downgrade(intercom);
+    }
+
+    /// The talk channels, as inputs to choose from.
+    pub fn talk_inputs(intercom: &crate::intercom::Intercom) -> Vec<InputDevice> {
+        if !SUPPORTED {
+            return Vec::new();
+        }
+        intercom
+            .channels()
+            .into_iter()
+            .map(|(id, name)| InputDevice { id: format!("talk:{id}"), name: format!("Talk: {name}"), channels: 1, default: false })
+            .collect()
     }
 
     /// Start what runs on its own (TheaterTalk feeds). Call once the runtime is up.
@@ -594,20 +617,37 @@ async fn run_capture(
             let _ = talk.send(p);
         }
     };
-    let cap = {
-        let input = config.input.clone();
-        let bitrate = config.bitrate;
-        let level = level.clone();
+    let cap: Box<dyn std::any::Any + Send> = if let Some(channel) = config.input.device.strip_prefix(talklisten::TALK) {
+        // A talk channel: the server listens to it itself.
+        let Ok(channel) = channel.parse::<u32>() else { return Some("not a talk channel".into()) };
+        let intercom = shared.upgrade()?.intercom.lock().unwrap().upgrade();
+        let Some(intercom) = intercom else { return Some("talk is off on this server".into()) };
         let failed = failed.clone();
-        tokio::task::spawn_blocking(move || {
-            capture::start(&input, bitrate, base, out, level, move |e| *failed.lock().unwrap() = Some(e))
-        })
-        .await
-    };
-    let cap = match cap {
-        Ok(Ok(c)) => c,
-        Ok(Err(e)) => return Some(e),
-        Err(e) => return Some(e.to_string()),
+        let started =
+            talklisten::start(&intercom, channel, &config.name, config.bitrate, base, out, level.clone(), move |e| {
+                *failed.lock().unwrap() = Some(e)
+            })
+            .await;
+        match started {
+            Ok(l) => Box::new(l),
+            Err(e) => return Some(e),
+        }
+    } else {
+        let cap = {
+            let input = config.input.clone();
+            let bitrate = config.bitrate;
+            let level = level.clone();
+            let failed = failed.clone();
+            tokio::task::spawn_blocking(move || {
+                capture::start(&input, bitrate, base, out, level, move |e| *failed.lock().unwrap() = Some(e))
+            })
+            .await
+        };
+        match cap {
+            Ok(Ok(c)) => Box::new(c),
+            Ok(Err(e)) => return Some(e),
+            Err(e) => return Some(e.to_string()),
+        }
     };
     if let Some(s) = shared.upgrade() {
         s.set_status(id, |st| {

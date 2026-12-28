@@ -1,0 +1,13 @@
+[package]
+name = "mumble-audio"
+description = "Opus codec, jitter buffer, mixer and push-to-talk transmit logic (from TheaterTalk)"
+version = "0.3.0"
+edition.workspace = true
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+mumble-core = { path = "../mumble-core" }
+opus = "0.4"
+tracing = "0.1"
+thiserror = "2"

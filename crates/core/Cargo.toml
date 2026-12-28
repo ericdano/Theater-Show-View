@@ -35,6 +35,17 @@ quick-xml = { version = "0.42", optional = true }
 cpal = "0.18"
 opus = "0.4"
 mumble-core = { path = "../mumble-core" }
+# Talk from this computer (src/talkclient): jitter buffer, mixer, push-to-talk.
+mumble-audio = { path = "../mumble-audio" }
+anyhow = "1"
+
+# Talk: the Mumble server built into the Theater Show View server (see
+# src/intercom.rs). Pure Rust, so the headless server has it on Linux too.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+mumble-server = { path = "../mumble-server" }
+mumble-core = { path = "../mumble-core" }
+# The talk server logs through `tracing`; this sends that to `log`.
+tracing = { version = "0.1", features = ["log"] }
 
 # USB cameras on the computer running the engine: captured and encoded to H.264
 # by the system (see src/usbcam). Mac: AVFoundation + VideoToolbox.
@@ -78,4 +89,5 @@ script-import = ["dep:pdf_oxide", "dep:zip", "dep:quick-xml"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
+mumble-core = { path = "../mumble-core" }
 env_logger.workspace = true

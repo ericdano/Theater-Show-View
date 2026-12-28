@@ -1,0 +1,21 @@
+[package]
+name = "mumble-server"
+description = "A small Mumble server for the show's network (from TheaterTalk): Theater Show View's built-in talk server"
+version = "0.3.0"
+edition.workspace = true
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+mumble-core = { path = "../mumble-core" }
+tokio = { workspace = true }
+socket2 = { version = "0.6", features = ["all"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+prost = "0.14"
+thiserror = "2"
+tracing = "0.1"
+anyhow = "1"
+ring = "0.17"
+if-addrs = "0.15"
+mdns-sd = "0.22"

@@ -68,15 +68,16 @@
     const list = inputs?.devices ?? [];
     const saved = edited?.input;
     return saved && saved.device && !list.some((d) => d.id === saved.device)
-      ? [...list, { id: saved.device, name: `${saved.deviceName} (${kindOf(saved.device) === 'app' ? 'not open' : 'not plugged in'})`, channels: 2, default: false }]
+      ? [...list, { id: saved.device, name: `${saved.deviceName} (${{ app: 'not open', talk: 'removed' }[kindOf(saved.device) as string] ?? 'not plugged in'})`, channels: 2, default: false }]
       : list;
   });
   const chosen = $derived(device ? choices.find((d) => d.id === device) : choices.find((d) => d.default));
   const channelCount = $derived(chosen?.channels ?? 2);
 
-  /** An input (audio interface), an app's sound, everything on an output (Windows), or the test tone. */
-  function kindOf(id: string): 'input' | 'app' | 'output' | 'tone' {
+  /** An input (audio interface), an app's sound, everything on an output (Windows), a talk channel, or the test tone. */
+  function kindOf(id: string): 'input' | 'app' | 'output' | 'talk' | 'tone' {
     if (id.startsWith('app:')) return 'app';
+    if (id.startsWith('talk:')) return 'talk';
     if (id.startsWith('out:')) return 'output';
     if (id === 'tone') return 'tone';
     return 'input';
@@ -89,6 +90,7 @@
         ['Inputs', 'input'],
         ['Apps', 'app'],
         ['Outputs', 'output'],
+        ['Talk channels', 'talk'],
         ['Test', 'tone'],
       ] as const
     )
@@ -104,7 +106,7 @@
       deviceName: device ? (chosen?.name.replace(/ \((not plugged in|not open)\)$/, '') ?? '') : '',
       channel: channel === '' || kind !== 'input' ? null : Number(channel),
     };
-    const talk = talkOn ? { host: talkHost, port: Number(talkPort) || 64738, channel: talkChannel, password: talkPassword || (edited?.talk?.hasPassword ? null : '') } : null;
+    const talk = talkOn && kind !== 'talk' ? { host: talkHost, port: Number(talkPort) || 64738, channel: talkChannel, password: talkPassword || (edited?.talk?.hasPassword ? null : '') } : null;
     if (editing) await updateAudioSource(editing, name, input, bitrate, talk);
     else {
       const a = await addAudioSource(name, input, bitrate, talk);
@@ -186,7 +188,7 @@
           <option value="">Default input{choices.find((d) => d.default) ? ` (${choices.find((d) => d.default)?.name})` : ''}</option>
           {#each groups as g (g.label)}
             <optgroup label={g.label}>
-              {#each g.list as d (d.id)}<option value={d.id}>{d.name.replace(/^App: /, '')}</option>{/each}
+              {#each g.list as d (d.id)}<option value={d.id}>{d.name.replace(/^(App|Talk): /, '')}</option>{/each}
             </optgroup>
           {/each}
         </select>
@@ -203,8 +205,8 @@
       <select bind:value={bitrate} aria-label="Sound quality">
         {#each QUALITIES as q (q.bitrate)}<option value={q.bitrate}>{q.label}</option>{/each}
       </select>
-      <label class="check"><input type="checkbox" bind:checked={talkOn} /> Also send it into TheaterTalk</label>
-      {#if talkOn}
+      {#if kind !== 'talk'}<label class="check"><input type="checkbox" bind:checked={talkOn} /> Also send it into TheaterTalk</label>{/if}
+      {#if talkOn && kind !== 'talk'}
         <div class="talk">
           <input placeholder="TheaterTalk server address" bind:value={talkHost} required autocapitalize="off" autocorrect="off" spellcheck="false" />
           <input class="port" type="number" min="1" max="65535" bind:value={talkPort} aria-label="Port" />
@@ -222,6 +224,9 @@
           It works while the app is open. Needs macOS 14.2 (the first time, the Mac asks to allow recording system audio) or Windows 10 version 2004.
         {:else if kind === 'output'}
           Everything {where} plays on that output: QLab, music and system sounds together.
+        {:else if kind === 'talk'}
+          What's said in that talk channel, for TV screens and Listen panels (they listen; they can't talk). The server joins the channel as
+          “{name || 'the source name'} (listening)”, muted.
         {:else if kind === 'tone'}
           A beep each second, to check that listening works.
         {:else}

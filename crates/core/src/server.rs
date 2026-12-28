@@ -84,6 +84,8 @@ pub struct ServerConfig {
     pub edit_passcode: String,
     /// Shown to apps, e.g. "FOH Mac mini".
     pub name: String,
+    /// Talk (the built-in Mumble server) on this port (0: 64738), or off.
+    pub talk_port: Option<u16>,
 }
 
 impl ServerConfig {
@@ -177,6 +179,7 @@ impl ServerHandle {
     }
     /// Stop listening and disconnect every app.
     pub fn stop(self) {
+        self.shared.core.intercom.stop();
         let _ = self.shared.stop.send(true);
         self.task.abort();
     }
@@ -190,6 +193,15 @@ pub async fn start(core: Arc<Core>, cfg: ServerConfig) -> Result<ServerHandle, S
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     // Camera video goes to apps over UDP on the same port number.
     core.cameras.set_udp_port(addr.port());
+    match cfg.talk_port {
+        Some(port) => core.intercom.start(crate::intercom::TalkConfig {
+            port,
+            name: cfg.name.clone(),
+            view_passcode: cfg.view_passcode.clone(),
+            edit_passcode: cfg.edit_passcode.clone(),
+        }),
+        None => core.intercom.stop(),
+    }
     let (events, _) = broadcast::channel(BACKLOG);
     core.emit.add(Arc::new(Relay(events.clone())));
     let (stop, _) = tokio::sync::watch::channel(false);
@@ -401,7 +413,7 @@ mod tests {
     use super::*;
 
     fn cfg(view: &str, edit: &str) -> ServerConfig {
-        ServerConfig { listen: "127.0.0.1:0".parse().unwrap(), view_passcode: view.into(), edit_passcode: edit.into(), name: "t".into() }
+        ServerConfig { listen: "127.0.0.1:0".parse().unwrap(), view_passcode: view.into(), edit_passcode: edit.into(), name: "t".into(), talk_port: None }
     }
 
     #[test]

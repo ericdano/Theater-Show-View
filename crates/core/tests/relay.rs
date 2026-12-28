@@ -59,6 +59,7 @@ async fn apps_share_one_device_connection_and_notes() {
             view_passcode: "crew".into(),
             edit_passcode: "sm".into(),
             name: "Test server".into(),
+            talk_port: None,
         },
     )
     .await
@@ -153,7 +154,7 @@ async fn one_app_follows_the_script_and_lets_go_when_it_leaves() {
     core.handle(Request::ImportScript { script }, Role::Edit).await.unwrap();
     let srv = server::start(
         core.clone(),
-        ServerConfig { listen: "127.0.0.1:0".parse().unwrap(), view_passcode: "crew".into(), edit_passcode: "sm".into(), name: "t".into() },
+        ServerConfig { listen: "127.0.0.1:0".parse().unwrap(), view_passcode: "crew".into(), edit_passcode: "sm".into(), name: "t".into(), talk_port: None },
     )
     .await
     .unwrap();

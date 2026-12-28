@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, canEdit, exportAllNotes, followKeys, importAllNotes, keyName, saveFollowKeys, saveSettings, setZoom, zoom } from './store.svelte';
+  import { app, canEdit, exportAllNotes, followKeys, importAllNotes, keyName, saveFollowKeys, saveSettings, saveTalkKey, setZoom, talkKey, zoom } from './store.svelte';
   import type { Settings } from './types';
   import { getVersion } from '@tauri-apps/api/app';
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -16,6 +16,7 @@
     saving = true;
     s.networks = networks.split(/[,\s]+/).filter(Boolean);
     s.share.port = Number(s.share.port) || 0;
+    s.share.talkPort = Number(s.share.talkPort) || 0;
     const ok = await saveSettings($state.snapshot(s));
     saving = false;
     if (ok) app.settingsOpen = false;
@@ -26,13 +27,19 @@
   const noteShows = $derived(new Set(app.notes.map((n) => n.scope)).size);
 
   // Keys that move the script follower's line: press one to choose it.
-  let capturing = $state<'next' | 'back' | null>(null);
+  let capturing = $state<'next' | 'back' | 'talk' | null>(null);
   function captureKey(e: KeyboardEvent) {
     if (!capturing) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') return void (capturing = null);
     if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(e.key) || e.metaKey || e.ctrlKey) return;
+    if (capturing === 'talk') {
+      talkKey.key = e.key;
+      saveTalkKey();
+      capturing = null;
+      return;
+    }
     const other = capturing === 'next' ? 'back' : 'next';
     if (followKeys[other] === e.key) followKeys[other] = followKeys[capturing]; // swap rather than clash
     followKeys[capturing] = e.key;
@@ -128,6 +135,18 @@
           {#if !s.share.editPasscode}
             <p class="warn">Without an edit passcode, every app that connects can change notes and devices.</p>
           {/if}
+          <label class="check"><input type="checkbox" bind:checked={() => !s.share.talkOff, (on) => (s.share.talkOff = !on)} /> Talk: the show's intercom</label>
+          {#if !s.share.talkOff}
+            <div class="grid">
+              <label>Talk port <input type="number" bind:value={s.share.talkPort} placeholder="64738" /></label>
+              <span></span>
+            </div>
+            <p class="dim small">
+              Push-to-talk channels for the crew, in this app (Mac and Windows), TheaterTalk and any Mumble app, which find this server on the network.
+              Anyone with the view passcode can talk; channels are managed with the edit passcode, in the device list. Talk uses TCP and UDP on its port.
+            </p>
+            {#if app.intercom && !app.intercom.running && app.intercom.error}<p class="state rejected">{app.intercom.error}</p>{/if}
+          {/if}
         {/if}
       </fieldset>
 
@@ -189,6 +208,18 @@
         While this app follows the script (Follow the script, in the script view), these keys move the line for every app. Click a key above,
         then press the key or clicker button to use. Presentation clickers usually send Page Down and Page Up, or the arrow keys.
       </p>
+      {#if status?.talk}
+        <div class="keys">
+          <span>Talk key</span>
+          <span class="keyrow">
+            Hold to talk
+            <button type="button" class:capturing={capturing === 'talk'} onclick={() => (capturing = 'talk')} onkeydown={captureKey} onblur={() => (capturing = null)}>
+              {capturing === 'talk' ? 'Press a key…' : keyName(talkKey.key)}
+            </button>
+          </span>
+        </div>
+        <p class="dim small">While this app is in front and on talk, hold this key to talk (a foot pedal that types a key works too).</p>
+      {/if}
     </fieldset>
 
     {#if status?.updates}

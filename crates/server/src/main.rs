@@ -63,10 +63,19 @@ struct Args {
     /// Name shown in apps.
     #[arg(long, default_value = "Theater Show View server", env = "THEATERSHOWVIEW_NAME")]
     name: String,
+
+    /// Port for talk, the built-in intercom (a Mumble server: TCP and UDP).
+    #[arg(long, default_value_t = cueview_core::intercom::DEFAULT_PORT, env = "THEATERSHOWVIEW_TALK_PORT")]
+    talk_port: u16,
+
+    /// Turn talk off.
+    #[arg(long, env = "THEATERSHOWVIEW_NO_TALK")]
+    no_talk: bool,
 }
 
 /// Environment variables the server reads, without their prefix.
-const ENV_NAMES: [&str; 8] = ["LISTEN", "PORT", "DATA_DIR", "NETWORKS", "VIEW_PASSCODE", "EDIT_PASSCODE", "NAME", "SHOW"];
+const ENV_NAMES: [&str; 10] =
+    ["LISTEN", "PORT", "DATA_DIR", "NETWORKS", "VIEW_PASSCODE", "EDIT_PASSCODE", "NAME", "SHOW", "TALK_PORT", "NO_TALK"];
 
 /// Copy each old `THEATERVIEW_*` or `CUEVIEW_*` variable to its
 /// `THEATERSHOWVIEW_*` name when that isn't set.
@@ -142,10 +151,16 @@ async fn run(args: Args) -> Result<(), String> {
             view_passcode: args.view_passcode,
             edit_passcode: args.edit_passcode,
             name: args.name,
+            talk_port: (!args.no_talk).then_some(args.talk_port),
         },
     )
     .await?;
     log::info!("apps connect to this computer's address, port {} (TCP; camera video also uses UDP {0})", server.addr.port());
+    match core.intercom.state() {
+        t if t["running"] == true => log::info!("talk (Mumble apps too): port {} (TCP and UDP)", t["port"]),
+        t if !args.no_talk => log::warn!("{}", t["error"].as_str().unwrap_or("talk didn't start")),
+        _ => {}
+    }
     if cueview_core::web::available() {
         log::info!("TV screens: open http://<this computer's address>:{}/ in a browser", server.addr.port());
     }

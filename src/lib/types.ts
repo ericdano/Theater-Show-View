@@ -292,6 +292,10 @@ export interface Settings {
     viewPasscode: string;
     editPasscode: string;
     name: string;
+    /** Talk (the built-in intercom) is on unless set. */
+    talkOff: boolean;
+    /** 0: talk's default port, 64738. */
+    talkPort: number;
   };
   networks: string[];
   /** Desktop: don't look for new versions in the background. */
@@ -319,6 +323,54 @@ export interface AppStatus {
   demo?: boolean;
   /** How this build updates itself: Sparkle (macOS), the Tauri updater (Windows), or not at all. */
   updates?: 'sparkle' | 'windows' | null;
+  /** This app can join talk (Mac and Windows for now). */
+  talk?: boolean;
+}
+
+/** Talk's server, as the server sees it (every app gets this). */
+export interface Intercom {
+  running: boolean;
+  port: number;
+  /** The server certificate (SHA-256): apps trust it without asking. */
+  fingerprint?: string;
+  error: string;
+  channels: { id: number; parent: number | null; name: string }[];
+  users: IntercomUser[];
+}
+
+export interface IntercomUser {
+  session: number;
+  name: string;
+  channel: number;
+  talking: boolean;
+  muted: boolean;
+  deafened: boolean;
+  /** Muted by the show's operator. */
+  serverMuted: boolean;
+  /** e.g. "Theater Show View 2.7.0 (macos)" or "Mumble 1.5 (iOS)". */
+  client: string;
+}
+
+/** This app's own talk connection. */
+export interface TalkState {
+  state: 'off' | 'connecting' | 'connected' | 'reconnecting';
+  error?: string;
+  notice?: string;
+  ownSession?: number | null;
+  ownChannel?: number | null;
+  selfMute?: boolean;
+  selfDeaf?: boolean;
+  /** Muted by the show's operator. */
+  serverMuted?: boolean;
+  /** Sending now (the button is held and not muted). */
+  transmitting?: boolean;
+}
+
+export interface TalkMessage {
+  sender: string;
+  text: string;
+  private: boolean;
+  at: number;
 }
 
 /** A Stage view board saved on the server by name, for TV screens. */

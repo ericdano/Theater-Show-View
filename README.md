@@ -20,6 +20,7 @@ Mac (Apple silicon and Intel, notarized) and Windows installers, plus the headle
 - **Music**: what Apple Music is playing on the show computer (on Windows, any player): title, artist and time left, for preshow and intermission music. See [Music](#music).
 - **Cameras**: live video from RTSP cameras (H.264), or from USB webcams plugged into the server computer (Mac or Windows), relayed by the server to every app that wants it, with a fraction of a second of delay. See [Cameras](#cameras).
 - **Audio**: a feed from the booth (or any audio input on the server computer, Mac or Windows) for the crew to listen to: on its own in a Listen panel, with a camera's picture, and in TheaterTalk so phones hear it with the screen locked. See [Audio](#audio).
+- **Talk**: the show's intercom, built into the server. Push-to-talk channels for the crew (Stage Manager, Lighting, Sound, Deck, Fly to start with) in the Mac and Windows app, in [TheaterTalk](#talk) on phones, and in any Mumble app. TV screens can listen to a channel. See [Talk](#talk).
 - **TV screens**: any web browser, such as a Raspberry Pi or a Linux stick PC behind a TV, shows a Stage view board from the server full screen, watch-only. Boards are arranged in the Mac or Windows app and saved on the server by name. See [TV screens](#tv-screens).
 - **Script**: import the script (PDF or Word) on the computer, mark it with QLab, Eos and TheatreMix cues, and it follows the show as cues fire, or as one app follows it line by line. See [Script](#script).
 - **Menus and text size**: on Mac and Windows, the File menu has New, Open, Save and Save As for shows and Import Script; the View menu goes to the script, Stage view and Deck Crew notes, follows the script, and makes text bigger or smaller (⌘+ and ⌘−, Ctrl on Windows). Text size is also in Settings ▸ On this device, on every app, including the iPad.
@@ -57,7 +58,7 @@ One computer talks to the show devices, and every other Theater Show View app co
 ```
 
 - **Each console and QLab machine is contacted once**, however many apps are watching.
-- **Apps connect by the server's IP address** on TCP port 47100. Nothing relies on broadcast or Bonjour, so apps can sit on other routed subnets. Only that one port needs to be allowed through, plus UDP 47100 if crew watch [cameras](#cameras).
+- **Apps connect by the server's IP address** on TCP port 47100. Nothing relies on broadcast or Bonjour, so apps can sit on other routed subnets. Only that one port needs to be allowed through, plus UDP 47100 if crew watch [cameras](#cameras), and TCP and UDP 64738 for [talk](#talk).
 - **Scans (Bonjour and the subnet sweep) can be limited to chosen networks**, such as `10.98.1.0/24`, so that traffic stays on the show network. A server with two network ports can also accept apps on just one of them.
 - **Notes live on the server**, so every iPad shows the same notes, and edits appear everywhere instantly.
 - **Two passcodes**: a *view* passcode for crew devices (watch only) and an *edit* passcode for SM/operators (notes and devices).
@@ -234,6 +235,7 @@ Send a feed from the booth (an aux or matrix send from the sound desk into an au
 - **TheaterTalk**: tick **Also send it into TheaterTalk** and give the TheaterTalk server's address and a channel (make the channel on that server first). The source joins the channel as a user with its own name, so anyone in the channel hears it in the TheaterTalk app, **even with the phone locked**, or in any Mumble app. The server's certificate is trusted the first time it connects; if it changes later, set the server again.
 - **An app's sound, with nothing extra to install**: choose an app under **Apps** in the input list, such as QLab or Music, to send what it plays while it keeps playing to its speakers as usual. The list has QLab, Music and Spotify, and any other app playing sound at the time. The app's own volume control sets the level sent (the computer's volume doesn't). It works while the app is open, and needs macOS 14.2 or later (the Mac asks once to allow recording system audio: System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording) or Windows 10 version 2004 or later (on Windows the apps are Apple Music, iTunes and Spotify, plus whatever is playing).
 - **Everything on an output (Windows)**: **Outputs ▸ Everything playing on …** sends all the sound going to those speakers or that interface.
+- **A talk channel**: under **Talk channels** in the input list, so TV screens and Listen panels hear what's said in that [talk](#talk) channel. The server joins the channel as a muted listener.
 - **Test tone**: a beep, under **Test** in the input list, to check listening works backstage without the sound desk.
 
 How it works:
@@ -242,7 +244,20 @@ How it works:
 - **A fraction of a second behind** the desk, close enough to follow the show.
 - **It captures only while someone listens** (and for 15 seconds after), or all the time when it feeds TheaterTalk.
 - **Mac and Windows only.** The Mac asks for microphone access the first time (System Settings ▸ Privacy & Security ▸ Microphone); for `theatershowview-server` the question names the app that started it, such as Terminal. On Windows, allow desktop apps to use the microphone in Settings ▸ Privacy.
-- **Listening is one-way.** Talking back is what TheaterTalk is for.
+- **Listening is one-way.** Talking back is what [Talk](#talk) is for.
+
+## Talk
+
+The show's intercom, built into the Theater Show View server: push-to-talk channels for the crew, with nothing else to install or run.
+
+- **It runs while the server shares** (the desktop app's Settings ▸ Share, or the headless server), on TCP and UDP port **64738**, Mumble's. Turn it off or change the port in Settings ▸ Share, or with `--no-talk` and `--talk-port` on the headless server.
+- **Anyone with the view passcode can talk.** The edit passcode works too. Managing talk needs the edit passcode: under **Talk** in the device list, add, rename and remove channels, and mute or remove people.
+- **Channels**: a new show starts with Stage Manager, Lighting, Sound, Deck and Fly, under one top channel named after the server. Every app's device list shows the channels, who is in each, and who is talking.
+- **On the Mac and Windows app**: **Join talk**, then hold **Hold to talk**, or hold the talk key (` to start with; choose another in Settings ▸ On this device). Click a channel to move to it. Mute stops sending, Deafen stops hearing, and the channel has text messages. Letting go of the window always stops talking. The Mac asks for microphone access the first time; without a microphone you can still listen.
+- **On phones**: TheaterTalk (iPhone and Android, in testing) is the talk-only app, with talk and texting for crew who don't need to see the show. It finds the server on the network by itself (Bonjour), and talks from the lock screen on iPhone. Any Mumble app works too: add the server's address, port 64738, with the view passcode as the server password. Talk inside the Theater Show View iPhone, iPad and Android app is coming next.
+- **TV screens** can't talk, but can listen: make an audio source from a talk channel (see [Audio](#audio)) and add a Listen panel for it to the board.
+- **The server's certificate is kept** (in the data folder), so phones that trusted it once keep trusting it. Theater Show View apps trust it without asking.
+- **Push-to-talk only** in Theater Show View: no open microphones.
 
 ## TV screens
 
@@ -326,7 +341,10 @@ On macOS the app asks for **Local Network** access on first launch. Without it, 
 | `crates/core/src/boards.rs`, `web.rs` | TV screens: boards saved by name; the pages the server serves |
 | `crates/core/src/usbcam/` | USB cameras: capture and H.264 encoding (Mac, Windows) |
 | `crates/core/src/audio/` | Audio sources: capture, Opus encoding, sending into TheaterTalk (Mac, Windows) |
+| `crates/core/src/intercom.rs` | Talk: the Mumble server that runs with sharing |
+| `crates/core/src/talkclient/` | Talk from the Mac and Windows app: connection, microphone and speakers |
 | `crates/mumble-core/` | Mumble protocol client from TheaterTalk (BSD 3-Clause, see its `LICENSE` and `proto/LICENSE.mumble`) |
+| `crates/mumble-server/`, `crates/mumble-audio/` | The Mumble server, and Opus, jitter buffer, mixer and push-to-talk, from TheaterTalk (BSD 3-Clause) |
 | `src/lib/Kiosk.svelte`, `kiosk.ts` | TV screens: a browser connected straight to the server |
 | `scripts/linux-tv.sh` | Sets up a Raspberry Pi or other small Linux computer as a TV screen (`raspberry-pi-tv.sh` runs it) |
 | `crates/core/src/osc.rs` | SLIP framing for OSC over TCP |
@@ -342,4 +360,4 @@ The iPad and iPhone app is on the [App Store](https://apps.apple.com/us/app/thea
 
 Theater Show View is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
 
-`crates/mumble-core` comes from TheaterTalk and is under the BSD 3-Clause licence (its `LICENSE`). It uses the protocol definitions of [Mumble](https://www.mumble.info) and ports parts of its encryption code, under Mumble's BSD 3-Clause licence (`crates/mumble-core/proto/LICENSE.mumble`). Theater Show View is not affiliated with or endorsed by the Mumble project.
+`crates/mumble-core`, `crates/mumble-server` and `crates/mumble-audio` come from TheaterTalk and are under the BSD 3-Clause licence (their `LICENSE`). It uses the protocol definitions of [Mumble](https://www.mumble.info) and ports parts of its encryption code, under Mumble's BSD 3-Clause licence (`crates/mumble-core/proto/LICENSE.mumble`). Theater Show View is not affiliated with or endorsed by the Mumble project.

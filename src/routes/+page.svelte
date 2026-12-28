@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, applyZoom, followKeys, isFollower, menuState, runCommand, start, stepScript, zoom } from '$lib/store.svelte';
+  import { app, applyZoom, followKeys, isFollower, menuState, pushToTalk, runCommand, start, stepScript, talkKey, zoom } from '$lib/store.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import Sidebar from '$lib/Sidebar.svelte';
@@ -58,6 +58,12 @@
           return;
         }
       }
+      // Hold the talk key to talk (not while typing).
+      if (e.key === talkKey.key && app.talk.state === 'connected' && !e.metaKey && !e.ctrlKey && !busyTyping(e)) {
+        if (!e.repeat) pushToTalk(true);
+        e.preventDefault();
+        return;
+      }
       if (isFollower() && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === followKeys.next || e.key === followKeys.back) && !busyTyping(e)) {
         void stepScript(e.key === followKeys.next ? 1 : -1);
         e.preventDefault();
@@ -69,9 +75,18 @@
         else app.stageMode = false;
       }
     };
+    const keyUp = (e: KeyboardEvent) => {
+      if (e.key === talkKey.key) pushToTalk(false);
+    };
+    // Never left talking: switching away from the window lets go.
+    const letGo = () => pushToTalk(false);
     window.addEventListener('keydown', key);
+    window.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', letGo);
     return () => {
       window.removeEventListener('keydown', key);
+      window.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', letGo);
       void unlisten.then((f) => f());
     };
   });

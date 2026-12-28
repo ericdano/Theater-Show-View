@@ -24,6 +24,7 @@ use tokio::sync::Mutex;
 
 #[cfg(target_os = "macos")]
 mod sparkle;
+mod talk;
 #[cfg(windows)]
 mod updater;
 #[cfg(desktop)]
@@ -77,6 +78,10 @@ struct Share {
     view_passcode: String,
     edit_passcode: String,
     name: String,
+    /// Talk (the built-in intercom) is on unless this is set.
+    talk_off: bool,
+    /// 0 means talk's default port (64738).
+    talk_port: u16,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -107,6 +112,9 @@ struct AppState {
     dir: Option<PathBuf>,
     settings: Mutex<Settings>,
     backend: Mutex<Backend>,
+    /// This app's own talk connection (the intercom).
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+    talk: talk::Client,
 }
 
 impl AppState {
@@ -121,6 +129,7 @@ impl AppState {
     /// Tear down the current backend and start the one `s` describes.
     async fn apply(&self, s: &Settings) -> Result<(), String> {
         let networks = cueview_core::net::parse_list(&s.networks)?;
+        talk::leave(self);
         let mut backend = self.backend.lock().await;
         match std::mem::replace(&mut *backend, Backend::None) {
             Backend::Local { core, share, .. } => {
@@ -206,6 +215,7 @@ impl AppState {
             "clientOnly": CLIENT_ONLY,
             "demo": matches!(&*backend, Backend::Demo { .. }),
             "updates": updates_kind(),
+            "talk": cfg!(any(target_os = "macos", windows)),
         })
     }
 }
@@ -238,6 +248,7 @@ async fn start_share(core: Arc<Core>, s: &Share) -> Result<ServerHandle, String>
         view_passcode: s.view_passcode.clone(),
         edit_passcode: s.edit_passcode.clone(),
         name: if s.name.is_empty() { "Theater Show View".into() } else { s.name.clone() },
+        talk_port: (!s.talk_off).then_some(s.talk_port),
     };
     server::start(core, cfg).await
 }
@@ -600,6 +611,7 @@ pub fn run() {
                 dir,
                 settings: Mutex::new(settings.clone()),
                 backend: Mutex::new(Backend::None),
+                talk: talk::new(app.handle()),
             };
             if let Err(e) = tauri::async_runtime::block_on(state.apply(&settings)) {
                 log::error!("settings: {e}");
@@ -645,7 +657,9 @@ pub fn run() {
             check_for_updates,
             install_update,
             menu_state,
-            set_zoom
+            set_zoom,
+            talk::talk_connect,
+            talk::talk
         ])
         .run(tauri::generate_context!())
         .expect("error while running Theater Show View");

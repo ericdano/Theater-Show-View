@@ -25,6 +25,11 @@ pub mod demo;
 pub mod device;
 pub mod discovery;
 pub mod eos;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub mod intercom;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+#[path = "intercom_none.rs"]
+pub mod intercom;
 pub mod music;
 pub mod net;
 pub mod notes;
@@ -34,6 +39,8 @@ pub mod script;
 pub mod server;
 pub mod show;
 pub mod store;
+#[cfg(any(target_os = "macos", windows))]
+pub mod talkclient;
 pub mod tmix;
 pub mod usbcam;
 pub mod video;
@@ -185,6 +192,15 @@ pub enum Request {
     /// Save a Stage view board for TV screens, replacing one of the same name.
     SaveBoard { name: String, layout: Value },
     RemoveBoard { name: String },
+    /// Talk (the built-in intercom): add a channel under the top one.
+    TalkAddChannel { name: String },
+    TalkRenameChannel { id: u32, name: String },
+    /// Anyone in it moves to the top channel.
+    TalkRemoveChannel { id: u32 },
+    /// Mute someone on talk (they still hear), or let them talk again.
+    TalkMuteUser { session: u32, mute: bool },
+    /// Remove someone from talk (they may connect again).
+    TalkKickUser { session: u32 },
     /// Use a newly imported script; cue marks move to the same lines in it.
     ImportScript { script: script::Script },
     /// Save corrections to the script (same block ids); marks stay put.
@@ -264,6 +280,8 @@ pub struct Core {
     pub cameras: video::Cameras,
     pub audio: audio::AudioSources,
     pub boards: boards::Boards,
+    /// Talk: the Mumble server that runs while the engine shares.
+    pub intercom: Arc<intercom::Intercom>,
     /// The show's script and its cue marks.
     pub script: Arc<script::store::ScriptStore>,
     pub emit: Arc<Fanout>,
@@ -316,6 +334,8 @@ impl Core {
         cameras.set_audio(audio.clone());
         audio.start();
         let boards = boards::Boards::new(emit.clone(), cfg.data_dir.as_ref().map(|d| d.join("boards.json")));
+        let intercom = intercom::Intercom::new(emit.clone(), cfg.data_dir.clone());
+        audio.set_intercom(&intercom);
         let show = cfg.data_dir.as_deref().map(show::current).unwrap_or_default();
         let watch = Arc::new(ShowWatch(OnceLock::new()));
         fanout.add(watch.clone());
@@ -326,6 +346,7 @@ impl Core {
             cameras,
             audio,
             boards,
+            intercom,
             script,
             emit: fanout,
             data_dir: cfg.data_dir,
@@ -411,6 +432,7 @@ impl Core {
         self.discovery.stop();
         self.cameras.shutdown();
         self.audio.shutdown();
+        self.intercom.stop();
     }
 
     /// The device cue a script's cue tag names (`{LX 12}`, `{SQ 4}`, `{TM 14}`),
@@ -489,6 +511,7 @@ impl Core {
             "cameras": self.cameras.snapshot(),
             "audio": audio::state(&self.audio),
             "boards": self.boards.snapshot(),
+            "intercom": self.intercom.state(),
             "show": self.show_info(),
             "script": self.script.state(),
         })
@@ -589,7 +612,8 @@ impl Core {
                 Ok(Value::Null)
             }
             Request::ListAudioInputs => {
-                let devices = tokio::task::spawn_blocking(audio::AudioSources::inputs).await.map_err(|e| e.to_string())??;
+                let mut devices = tokio::task::spawn_blocking(audio::AudioSources::inputs).await.map_err(|e| e.to_string())??;
+                devices.extend(audio::AudioSources::talk_inputs(&self.intercom));
                 Ok(json!({ "supported": audio::SUPPORTED, "devices": devices }))
             }
             Request::AddAudioSource { name, input, bitrate, talk } => self
@@ -610,6 +634,11 @@ impl Core {
                 self.boards.save(&name, layout).and_then(|b| serde_json::to_value(b).map_err(|e| e.to_string()))
             }
             Request::RemoveBoard { name } => self.boards.remove(&name).and_then(ok),
+            Request::TalkAddChannel { name } => self.intercom.add_channel(&name),
+            Request::TalkRenameChannel { id, name } => self.intercom.rename_channel(id, &name).and_then(ok),
+            Request::TalkRemoveChannel { id } => self.intercom.remove_channel(id).and_then(ok),
+            Request::TalkMuteUser { session, mute } => self.intercom.mute_user(session, mute).and_then(ok),
+            Request::TalkKickUser { session } => self.intercom.kick_user(session).and_then(ok),
             Request::ImportScript { mut script } => {
                 // Cue tags typed into the file become marks once the script is in.
                 let tags = std::mem::take(&mut script.tags);

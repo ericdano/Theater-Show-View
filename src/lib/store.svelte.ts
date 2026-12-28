@@ -7,7 +7,7 @@ import { ask, message, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   Crew,
   ActiveNote, AppStatus, AudioInput, AudioInputs, AudioSource, Camera, CueRow, Device, DeviceConfig, DeviceKind, Found, Note, RemoteStatus, Scope, ServerBoard, Settings,
-  ShowInfo, Script, CueMark, ScriptLive, ScriptState, UsbCameras, UsbSource,
+  ShowInfo, Script, CueMark, ScriptLive, ScriptState, UsbCameras, UsbSource, Intercom, TalkState, TalkMessage,
 } from './types';
 
 /** The crews a show starts with (the engine's defaults, for before it answers). */
@@ -27,6 +27,12 @@ export const app = $state({
   audioSupported: false,
   /** Stage view boards saved on the server for TV screens, by name. */
   boards: [] as ServerBoard[],
+  /** Talk's server (the intercom) on the computer running the show; null from older servers. */
+  intercom: null as Intercom | null,
+  /** This app's own talk connection. */
+  talk: { state: 'off' } as TalkState,
+  /** Text messages on talk, newest last. */
+  talkMessages: [] as TalkMessage[],
   /** The show's script (null: none imported yet) and its cue marks. */
   script: null as Script | null,
   marks: [] as CueMark[],
@@ -85,9 +91,12 @@ export interface EngineState {
   show?: ShowInfo;
   /** Absent from servers older than scripts. */
   script?: ScriptState;
+  /** Absent from servers older than talk (2.7). */
+  intercom?: Intercom;
 }
 
 export function applyState(s: EngineState) {
+  app.intercom = s.intercom ?? null;
   app.cameras = s.cameras ?? [];
   app.audio = s.audio?.sources ?? [];
   app.audioSupported = s.audio?.supported ?? false;
@@ -155,6 +164,16 @@ export const ENGINE_EVENTS: Record<string, (p: any) => void> = {
   'audio-sources': (p: { sources: AudioSource[] }) => (app.audio = p.sources),
   'audio-level': (p: { id: string; db: number }) => (audioLevels[p.id] = { db: p.db, at: Date.now() }),
   boards: (p: { boards: ServerBoard[] }) => (app.boards = p.boards),
+  intercom: (p: Intercom) => {
+    app.intercom = p;
+  },
+  // This app's own talk connection (never from a server).
+  talk: (p: TalkState) => {
+    app.talk = p;
+  },
+  'talk-chat': (p: Omit<TalkMessage, 'at'>) => {
+    app.talkMessages = [...app.talkMessages.slice(-49), { ...p, at: Date.now() }];
+  },
   show: (p: ShowInfo) => {
     app.show = p;
   },
@@ -978,3 +997,50 @@ export const menuState = () => ({
   canFollow: canFollow(),
   following: isFollower(),
 });
+
+// ── Talk (the show's intercom) ────────────────────────────────────────────
+
+/** Join talk on the server this app uses (its own when it shares). */
+export async function joinTalk() {
+  app.error = '';
+  try {
+    await invoke('talk_connect', { port: app.intercom?.port ?? 0, fingerprint: app.intercom?.fingerprint ?? '' });
+  } catch (e) {
+    app.talk = { state: 'off', error: String(e) };
+  }
+}
+
+/** Push-to-talk, join a channel, mute, deafen, a message, or leave. */
+export async function talkAction(what: 'ptt' | 'join' | 'mute' | 'deaf' | 'message' | 'disconnect', args?: Record<string, unknown>) {
+  try {
+    await invoke('talk', { what, args: args ?? null });
+  } catch (e) {
+    app.error = String(e);
+  }
+}
+
+let pttHeld = false;
+/** Hold to talk (button or key); let go to stop. Safe to repeat. */
+export function pushToTalk(on: boolean) {
+  if (on === pttHeld || app.talk.state !== 'connected') {
+    if (!on) pttHeld = false;
+    if (!on && app.talk.transmitting) void talkAction('ptt', { on: false });
+    return;
+  }
+  pttHeld = on;
+  void talkAction('ptt', { on });
+}
+
+/** The key held to talk, chosen on each computer. */
+const TALK_KEY = 'cueview.talkKey';
+export const talkKey = $state({ key: localStorage.getItem(TALK_KEY) ?? '`' });
+export function saveTalkKey() {
+  localStorage.setItem(TALK_KEY, talkKey.key);
+}
+
+// Talk is managed on the server: channels, and muting or removing people (edit passcode).
+export const talkAddChannel = (name: string) => call('talk_add_channel', { name });
+export const talkRenameChannel = (id: number, name: string) => call('talk_rename_channel', { id, name });
+export const talkRemoveChannel = (id: number) => call('talk_remove_channel', { id });
+export const talkMuteUser = (session: number, mute: boolean) => call('talk_mute_user', { session, mute });
+export const talkKickUser = (session: number) => call('talk_kick_user', { session });

@@ -1283,6 +1283,7 @@ dependencies = [
 name = "cueview-core"
 version = "2.6.2"
 dependencies = [
+ "anyhow",
  "axum",
  "block2",
  "cpal",
@@ -1293,7 +1294,9 @@ dependencies = [
  "libc",
  "log",
  "mdns-sd",
+ "mumble-audio",
  "mumble-core",
+ "mumble-server",
  "objc2",
  "objc2-av-foundation",
  "objc2-core-audio",
@@ -1313,6 +1316,7 @@ dependencies = [
  "str0m",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "tracing",
  "url",
  "uuid",
  "windows",
@@ -3532,6 +3536,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "mumble-audio"
+version = "0.3.0"
+dependencies = [
+ "mumble-core",
+ "opus",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "mumble-core"
 version = "0.3.0"
 dependencies = [
@@ -3551,6 +3565,24 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "webpki-roots",
+]
+
+[[package]]
+name = "mumble-server"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "if-addrs",
+ "mdns-sd",
+ "mumble-core",
+ "prost",
+ "ring",
+ "rustls",
+ "socket2 0.6.5",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
 ]
 
 [[package]]
