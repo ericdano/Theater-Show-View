@@ -4,7 +4,7 @@ A dashboard for everything in your show: a Rust program, built with [Tauri 2](ht
 
 Theater Show View is inspired by [Cue View](https://github.com/stagehacks/Cue-View) (Electron).
 
-Copyright © 2026 Eric Dannewitz. If you find it useful, you can [buy me a coffee](https://buymeacoffee.com/ericdannewitz).
+Copyright © 2027 Eric Dannewitz. If you find it useful, you can [buy me a coffee](https://buymeacoffee.com/ericdannewitz).
 
 ## Download
 
