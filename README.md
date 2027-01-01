@@ -4,6 +4,8 @@ A dashboard for everything in your show: a Rust program, built with [Tauri 2](ht
 
 Theater Show View is inspired by [Cue View](https://github.com/stagehacks/Cue-View) (Electron).
 
+The voice chat in [Talk](#talk) is based on [Mumble](https://www.mumble.info), the free, open-source voice chat software by The Mumble Developers (see [License](#license)).
+
 Copyright © 2027 Eric Dannewitz. If you find it useful, you can [buy me a coffee](https://buymeacoffee.com/ericdannewitz).
 
 ## Download
@@ -367,4 +369,13 @@ The iPad and iPhone app is on the [App Store](https://apps.apple.com/us/app/thea
 
 Theater Show View is licensed under the **GNU General Public License v3.0 or later** (see `LICENSE`).
 
-`crates/mumble-core`, `crates/mumble-server` and `crates/mumble-audio` come from TheaterTalk and are under the BSD 3-Clause licence (their `LICENSE`). It uses the protocol definitions of [Mumble](https://www.mumble.info) and ports parts of its encryption code, under Mumble's BSD 3-Clause licence (`crates/mumble-core/proto/LICENSE.mumble`). Theater Show View is not affiliated with or endorsed by the Mumble project.
+### Mumble
+
+The voice chat in Talk is based on [Mumble](https://www.mumble.info), the free, open-source voice chat software by The Mumble Developers ([github.com/mumble-voip/mumble](https://github.com/mumble-voip/mumble)). It comes by way of TheaterTalk's crates, `crates/mumble-core`, `crates/mumble-server` and `crates/mumble-audio`, which are under the BSD 3-Clause licence (their `LICENSE`). From Mumble they use:
+
+- the protocol definitions (`crates/mumble-core/proto/`), from the Mumble source tree;
+- code ported from Mumble's desktop client: the OCB2-AES128 voice encryption (`CryptStateOCB2.cpp`) and its tests, the varint packet encoding, and fitting audio to the server's bandwidth limit.
+
+Mumble version: Talk speaks the Mumble 1.5 protocol; Mumble apps 1.4 and later can join. The protocol definitions and ported code come from Mumble's source, last checked against the 1.7 development branch in December 2026.
+
+Mumble is under the BSD 3-Clause licence; its notice is in `crates/mumble-core/proto/LICENSE.mumble`, and the apps show it under Settings ▸ About ▸ Open-source licenses. Theater Show View is not affiliated with or endorsed by the Mumble project.

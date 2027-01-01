@@ -67,6 +67,17 @@ def main():
     parts = [
         "Theater Show View is free software, licensed under the GNU General Public License,\n"
         "version 3 or later. It is built with the open-source libraries below.\n",
+        # Talk's voice chat is based on Mumble. The Mumble crates are local (not from
+        # crates.io), so the walk above skips them; Mumble's BSD licence asks that its
+        # notice ship with the app.
+        "=" * 72 + "\n"
+        "Mumble (https://www.mumble.info): the voice chat in Talk is based on Mumble,\n"
+        "the free, open-source voice chat software by The Mumble Developers. It uses\n"
+        "Mumble's protocol (1.5) and code ported from Mumble, such as its voice\n"
+        "encryption, by way of TheaterTalk's crates (mumble-core, mumble-server,\n"
+        "mumble-audio). Theater Show View is not affiliated with or endorsed by the\n"
+        "Mumble project.\n" + "-" * 72 + "\n"
+        + (ROOT / "crates" / "mumble-core" / "proto" / "LICENSE.mumble").read_text(encoding="utf-8").strip() + "\n",
     ]
     for text, users in sorted(by_text.items(), key=lambda kv: kv[1][0].lower()):
         parts.append("=" * 72 + "\n" + "\n".join(users) + "\n" + "-" * 72 + "\n" + text + "\n")

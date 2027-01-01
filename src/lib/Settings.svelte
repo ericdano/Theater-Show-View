@@ -292,7 +292,8 @@
       <legend>About</legend>
       <p class="small">
         Theater Show View {version} · free software under the GNU General Public License v3 or later.
-        Collects no data. <button type="button" class="linkish" onclick={toggleLicenses}>{licenses === null ? 'Open-source licenses' : 'Hide licenses'}</button>
+        Collects no data. Talk's voice chat is based on <a href="https://www.mumble.info" onclick={(e) => { e.preventDefault(); openUrl('https://www.mumble.info').catch(() => {}); }}>Mumble</a> (BSD licence); not affiliated with the Mumble project.
+        <button type="button" class="linkish" onclick={toggleLicenses}>{licenses === null ? 'Open-source licenses' : 'Hide licenses'}</button>
       </p>
       {#if licenses !== null}<pre class="licenses">{licenses}</pre>{/if}
       <!-- Not on iPhone and iPad (clientOnly): App Store rules don't allow tip links. -->
